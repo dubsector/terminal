@@ -3,6 +3,9 @@
 // isn't a third-party request (no adblock/tracker-list hit), the self-hosted
 // Matomo hostname stays private, and the visitor's real IP still reaches
 // Matomo via X-Visitor-IP.
+import { labrynth } from "./labrynth.js";
+import { dashboard, recordHit } from "./dashboard.js";
+
 const MATOMO_SCRIPT_PATH = "/mtm/mtm.js";
 const MATOMO_TRACK_PATH = "/mtm/mtm.php";
 
@@ -70,6 +73,28 @@ export default {
     if (url.pathname === MATOMO_TRACK_PATH) {
       return proxyToMatomo(request, env, "/matomo.php");
     }
+
+    // The private metrics dashboard (/labrynth), gated by Cloudflare Access.
+    // Fail-closed: it serves nothing until Access is configured. See dashboard.js.
+    const panel = await dashboard(request, env);
+    if (panel) return panel;
+
+    // Scanners probing for files that were never here (/.env, /wp-login.php,
+    // dropped backups) reach this point - no real asset matched. Instead of a
+    // clean 404 that sends them straight to the next target, send them into
+    // the Labrynth: a slow trickle of inert decoys, on our own server only.
+    // Everything a real visitor or a search crawler asks for is a real asset,
+    // already served above, so none of this touches them. See src/labrynth.js.
+    // LABRYNTH_OFF disables it; LABRYNTH_DELAY_MS tunes the trickle length.
+    const trap = labrynth(request, {
+      disabled: Boolean(env.LABRYNTH_OFF),
+      delayMs: Number(env.LABRYNTH_DELAY_MS) || undefined,
+      onHit: (hit) => {
+        console.log("labrynth", JSON.stringify(hit));
+        recordHit(env, hit);
+      },
+    });
+    if (trap) return trap;
 
     return env.ASSETS.fetch(request);
   },

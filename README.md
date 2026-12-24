@@ -72,7 +72,8 @@ most apps show its first frame), with a sharper still for X (`twitter:image`).
 | `src/shell.js`, `src/shell/` | The shell (just-bash), the machine's disk and its commands. Its own script, loaded alongside the page. |
 | `src/scene.js`, `src/gl/` | The WebGL scene: tube, model loading, keys, legends, camera, desk props. |
 | `src/linux.js` | The v86 machine behind `reboot`, loaded only when it is needed. |
-| `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, then the static assets. |
+| `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, the Labrynth, then the static assets. |
+| `src/labrynth.js` | Self-contained trap: decoys served to scanners that probe for files (`/.env`, `/.git/config`, …) that were never here. |
 | `src/analytics.js` | Matomo tracking. |
 | `src/assets/` | The baked model and light maps (written by `tools/blender/build_scene.py`). |
 | `src/share/` | Link-preview images (written by `tools/share/make.mjs`). |
@@ -144,6 +145,81 @@ still, about ten minutes); `make.mjs` needs ffmpeg and writes `src/share/termina
 Deploys to Cloudflare Workers (static assets plus `src/worker.js`) through Cloudflare's git
 integration, watching `main`. Build command: `npm run build`. Deploy command:
 `npx wrangler deploy`. Other branches get preview versions.
+
+## Labrynth
+
+Scanners spend all day asking every site for files that only exist on a
+misconfigured one: `/.env`, `/.git/config`, `/wp-login.php`, dropped `.sql`
+dumps and `backup.zip`. On this site none of those exist, so the request
+misses every real asset and falls through to the Worker. Rather than return a
+clean 404 (which just tells the scanner to move on to the next host),
+[`src/labrynth.js`](src/labrynth.js) answers slowly and with decoys:
+
+- A file probe gets an inert `.env` (or a git config, or a JSON blob) full of
+  example values — Amazon's own documented `AKIA…EXAMPLE` key, all-zero
+  tokens, `example.com` hosts. Nothing authenticates anything.
+- A folder probe gets an "Index of …" page that always has one more folder
+  inside it, so a crawler walks a line of fake directories until it gives up.
+- Every response is trickled out over a few seconds, so the scanner's
+  connection is tied up the whole time.
+
+This only ever touches paths a real visitor or a search crawler never
+requests — everything they load is a real asset, served before the Worker even
+runs. It costs us almost nothing: the slow trickle is wall-clock time, not CPU
+time, the fake tree is linear (not branching) and dead-ends after a dozen
+levels, so one scanner walking the whole thing is a few dozen requests against
+the free plan's 100,000/day. `LABRYNTH_DELAY_MS` sets the trickle length
+(default 7000); setting `LABRYNTH_OFF` turns it off and restores plain 404s.
+
+Known scanners are fingerprinted so each hit can be labelled by tool — the
+[Artex](https://www.vulncheck.com/blog/hunting-for-artex) AI pentest framework,
+for one, is recognised by its user agent and its `/.artex_id` marker. Every
+trapped request is handed to an `onHit` callback (`{ path, kind, tool, ip,
+userAgent, at }`); here it just logs a line, but it is the hook a metrics
+dashboard hangs off.
+
+`labrynth.js` is self-contained and dependency-free, built only on standard
+web APIs, so it can be lifted out and bolted onto another site in one line:
+
+```js
+import { labrynth } from "./labrynth.js";
+// after your real routes, before your own 404:
+const trap = labrynth(request, { onHit });
+if (trap) return trap;       // a scanner — hand it a decoy
+return env.ASSETS.fetch(request);   // everyone else, untouched
+```
+
+### Metrics dashboard
+
+[`src/dashboard.js`](src/dashboard.js) records every trapped hit in a
+[Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
+dataset and serves a private page at **`/labrynth`** charting the activity:
+probes over 24h and 7 days, top probed paths, a breakdown by decoy type and by
+tool, and the busiest source IPs. Both the writes and the read queries sit
+inside the free plan (100,000 writes and 10,000 read queries a day).
+
+The page is **fail-closed**: it serves nothing until Cloudflare Access is
+configured, and even then it verifies the `Cf-Access-Jwt-Assertion` token
+itself (signature, audience, expiry) so the `*.workers.dev` URL can't be used
+to slip around Access. Everything it shows — probed paths, user agents — comes
+from scanners, so it is all HTML-escaped.
+
+To light it up:
+
+1. The Analytics Engine binding is already in `wrangler.toml`; the dataset is
+   created on first write, so a normal deploy starts collecting straight away.
+2. Create an API token with **Account › Account Analytics › Read**, then
+   `npx wrangler secret put LABRYNTH_AE_TOKEN`. Add `CF_ACCOUNT_ID` as a var.
+3. In Cloudflare Zero Trust, add **Pocket ID** as a [generic OIDC identity
+   provider](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/generic-oidc/)
+   (register `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` as
+   its redirect URL), then create a self-hosted Access application scoped to
+   `dubsector.dev/labrynth` with a policy that allows your Pocket ID login.
+4. Set `ACCESS_TEAM_DOMAIN` (e.g. `yourteam.cloudflareaccess.com`) and
+   `ACCESS_AUD` (the application's AUD tag) as vars.
+
+`LABRYNTH_OFF` still disables the trap; the dashboard route stays up (locked)
+regardless.
 
 ## Analytics
 
