@@ -71,15 +71,41 @@ const FINGERPRINTS = [
     ua: /artex|norma\/0\.4/i, //        artex-agent, artex-judge-*, ArtexFleet-Recon/1.0, ...
     paths: [/\/\.artex_id$/],
   },
+  {
+    // OpenHack stamps every pentest request with this header, by design, so a
+    // target's owner can recognise the traffic. We take it at its word: a
+    // request carrying the header is trapped on any path (marker: true), the
+    // strongest and least-spoofable signal we have. Its recon probe also sends
+    // a generic "...security-assessment" user agent, kept as a softer hint.
+    tool: "openhack",
+    header: "x-openhack-engagement",
+    ua: /security-assessment/i,
+    marker: true,
+  },
 ];
 
-// Which known tool, if any, does this request look like? By user-agent or by a
-// tool-specific marker path. Returns the tool name or null.
+// Which known tool, if any, does this request look like? By a self-identifying
+// header, a user-agent, or a tool-specific marker path. Returns the name or null.
 export function toolFor(request, pathname) {
   const ua = (request.headers.get("user-agent") || "").toLowerCase();
   const p = pathname.toLowerCase();
   for (const f of FINGERPRINTS) {
-    if ((f.ua && f.ua.test(ua)) || (f.paths && f.paths.some((re) => re.test(p)))) return f.tool;
+    if (
+      (f.header && request.headers.get(f.header)) ||
+      (f.ua && f.ua.test(ua)) ||
+      (f.paths && f.paths.some((re) => re.test(p)))
+    )
+      return f.tool;
+  }
+  return null;
+}
+
+// A request carrying a tool's own self-identifying header is trapped whatever
+// the path, not just on the bait list - the request has announced itself as a
+// scanner. Returns the tool name or null.
+function markedTool(request) {
+  for (const f of FINGERPRINTS) {
+    if (f.marker && f.header && request.headers.get(f.header)) return f.tool;
   }
   return null;
 }
@@ -222,7 +248,7 @@ export function labrynth(request, options = {}) {
 
   const url = new URL(request.url);
   const pathname = url.pathname;
-  if (!isBait(pathname, patterns)) return null;
+  if (!isBait(pathname, patterns) && !markedTool(request)) return null;
 
   const lower = pathname.toLowerCase();
   let body;

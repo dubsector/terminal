@@ -171,12 +171,15 @@ levels, so one scanner walking the whole thing is a few dozen requests against
 the free plan's 100,000/day. `LABRYNTH_DELAY_MS` sets the trickle length
 (default 7000); setting `LABRYNTH_OFF` turns it off and restores plain 404s.
 
-Known scanners are fingerprinted so each hit can be labelled by tool — the
-[Artex](https://www.vulncheck.com/blog/hunting-for-artex) AI pentest framework,
-for one, is recognised by its user agent and its `/.artex_id` marker. Every
-trapped request is handed to an `onHit` callback (`{ path, kind, tool, ip,
-userAgent, at }`); here it just logs a line, but it is the hook a metrics
-dashboard hangs off.
+Known scanners are fingerprinted so each hit can be labelled by tool. The
+[Artex](https://www.vulncheck.com/blog/hunting-for-artex) AI pentest framework
+is recognised by its user agent and its `/.artex_id` marker.
+[OpenHack](https://github.com/openhackai/OpenHack) stamps every request with an
+`X-OpenHack-Engagement` header (by design, so a target can spot the traffic) —
+any request carrying it is trapped on whatever path it asks for, not just the
+bait list. Every trapped request is handed to an `onHit` callback (`{ path,
+kind, tool, ip, userAgent, at }`); here it just logs a line, but it is the hook
+the metrics dashboard hangs off.
 
 `labrynth.js` is self-contained and dependency-free, built only on standard
 web APIs, so it can be lifted out and bolted onto another site in one line:
