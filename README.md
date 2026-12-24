@@ -77,8 +77,8 @@ most apps show its first frame), with a sharper still for X (`twitter:image`).
 | `src/scene.js`, `src/gl/` | The WebGL scene: tube, model loading, keys, legends, camera, desk props. |
 | `src/linux.js` | The v86 machine behind `reboot`, loaded only when it is needed. |
 | `src/distros.js` | The other systems on the boot menu: banners, MOTDs, colours and habits. |
-| `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, the Labyrinth, then the static assets. |
-| `src/labyrinth.js` | Self-contained trap: decoys served to scanners that probe for files (`/.env`, `/.git/config`, …) that were never here. |
+| `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, the Labrynth, then the static assets. |
+| `src/labrynth.js` | Self-contained trap: decoys served to scanners that probe for files (`/.env`, `/.git/config`, …) that were never here. |
 | `src/analytics.js` | Matomo tracking. |
 | `src/assets/` | The baked model and light maps (written by `tools/blender/build_scene.py`). |
 | `src/share/` | Link-preview images (written by `tools/share/make.mjs`). |
@@ -151,14 +151,14 @@ Deploys to Cloudflare Workers (static assets plus `src/worker.js`) through Cloud
 integration, watching `main`. Build command: `npm run build`. Deploy command:
 `npx wrangler deploy`. Other branches get preview versions.
 
-## Labyrinth
+## Labrynth
 
 Scanners spend all day asking every site for files that only exist on a
 misconfigured one: `/.env`, `/.git/config`, `/wp-login.php`, dropped `.sql`
 dumps and `backup.zip`. On this site none of those exist, so the request
 misses every real asset and falls through to the Worker. Rather than return a
 clean 404 (which just tells the scanner to move on to the next host),
-[`src/labyrinth.js`](src/labyrinth.js) answers slowly and with decoys:
+[`src/labrynth.js`](src/labrynth.js) answers slowly and with decoys:
 
 - A file probe gets an inert `.env` (or a git config, or a JSON blob) full of
   example values — Amazon's own documented `AKIA…EXAMPLE` key, all-zero
@@ -173,8 +173,8 @@ requests — everything they load is a real asset, served before the Worker even
 runs. It costs us almost nothing: the slow trickle is wall-clock time, not CPU
 time, the fake tree is linear (not branching) and dead-ends after a dozen
 levels, so one scanner walking the whole thing is a few dozen requests against
-the free plan's 100,000/day. `LABYRINTH_DELAY_MS` sets the trickle length
-(default 7000); setting `LABYRINTH_OFF` turns it off and restores plain 404s.
+the free plan's 100,000/day. `LABRYNTH_DELAY_MS` sets the trickle length
+(default 7000); setting `LABRYNTH_OFF` turns it off and restores plain 404s.
 
 Known scanners are fingerprinted so each hit can be labelled by tool — the
 [Artex](https://www.vulncheck.com/blog/hunting-for-artex) AI pentest framework,
@@ -183,13 +183,13 @@ trapped request is handed to an `onHit` callback (`{ path, kind, tool, ip,
 userAgent, at }`); here it just logs a line, but it is the hook a metrics
 dashboard hangs off.
 
-`labyrinth.js` is self-contained and dependency-free, built only on standard
+`labrynth.js` is self-contained and dependency-free, built only on standard
 web APIs, so it can be lifted out and bolted onto another site in one line:
 
 ```js
-import { labyrinth } from "./labyrinth.js";
+import { labrynth } from "./labrynth.js";
 // after your real routes, before your own 404:
-const trap = labyrinth(request, { onHit });
+const trap = labrynth(request, { onHit });
 if (trap) return trap;       // a scanner — hand it a decoy
 return env.ASSETS.fetch(request);   // everyone else, untouched
 ```
