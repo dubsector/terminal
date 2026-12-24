@@ -193,16 +193,18 @@ return env.ASSETS.fetch(request);   // everyone else, untouched
 
 [`src/dashboard.js`](src/dashboard.js) records every trapped hit in a
 [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
-dataset and serves a private page at **`/labrynth`** charting the activity:
+dataset and serves a private page at **`/lab`** charting the activity:
 probes over 24h and 7 days, top probed paths, a breakdown by decoy type and by
 tool, and the busiest source IPs. Both the writes and the read queries sit
 inside the free plan (100,000 writes and 10,000 read queries a day).
 
-The page is **fail-closed**: it serves nothing until Cloudflare Access is
-configured, and even then it verifies the `Cf-Access-Jwt-Assertion` token
-itself (signature, audience, expiry) so the `*.workers.dev` URL can't be used
-to slip around Access. Everything it shows — probed paths, user agents — comes
-from scanners, so it is all HTML-escaped.
+Login is an OpenID Connect flow against a [Pocket ID](https://pocket-id.org)
+instance, handled in the Worker itself — no Cloudflare Access or other gateway
+in front. `/lab` with no session redirects to Pocket ID, `/lab/callback`
+exchanges the code (PKCE) and verifies the `id_token`, and a short HMAC-signed
+cookie keeps the session; `/lab/logout` clears it. The page is
+**fail-closed**: with login unconfigured it serves nothing. Everything it shows
+— probed paths, user agents — comes from scanners, so it is all HTML-escaped.
 
 To light it up:
 
@@ -210,13 +212,13 @@ To light it up:
    created on first write, so a normal deploy starts collecting straight away.
 2. Create an API token with **Account › Account Analytics › Read**, then
    `npx wrangler secret put LABRYNTH_AE_TOKEN`. Add `CF_ACCOUNT_ID` as a var.
-3. In Cloudflare Zero Trust, add **Pocket ID** as a [generic OIDC identity
-   provider](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/generic-oidc/)
-   (register `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` as
-   its redirect URL), then create a self-hosted Access application scoped to
-   `dubsector.dev/labrynth` with a policy that allows your Pocket ID login.
-4. Set `ACCESS_TEAM_DOMAIN` (e.g. `yourteam.cloudflareaccess.com`) and
-   `ACCESS_AUD` (the application's AUD tag) as vars.
+3. In Pocket ID, register an OIDC client with the callback URL
+   `https://dubsector.dev/lab/callback` and PKCE enabled. Set `OIDC_ISSUER`
+   (e.g. `https://auth.dubsector.dev`) and `OIDC_CLIENT_ID` as vars, and
+   `npx wrangler secret put OIDC_CLIENT_SECRET`.
+4. `npx wrangler secret put LABRYNTH_COOKIE_SECRET` (any long random string).
+   Optionally set `LABRYNTH_ALLOWED_EMAILS` (comma-separated) to limit who may
+   sign in; leave it unset to allow any Pocket ID account.
 
 `LABRYNTH_OFF` still disables the trap; the dashboard route stays up (locked)
 regardless.
