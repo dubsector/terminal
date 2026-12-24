@@ -3,7 +3,7 @@
 // isn't a third-party request (no adblock/tracker-list hit), the self-hosted
 // Matomo hostname stays private, and the visitor's real IP still reaches
 // Matomo via X-Visitor-IP.
-import { labyrinth } from "./labyrinth.js";
+import { labrynth } from "./labrynth.js";
 
 const MATOMO_SCRIPT_PATH = "/mtm/mtm.js";
 const MATOMO_TRACK_PATH = "/mtm/mtm.php";
@@ -76,14 +76,14 @@ export default {
     // Scanners probing for files that were never here (/.env, /wp-login.php,
     // dropped backups) reach this point - no real asset matched. Instead of a
     // clean 404 that sends them straight to the next target, send them into
-    // the Labyrinth: a slow trickle of inert decoys, on our own server only.
+    // the Labrynth: a slow trickle of inert decoys, on our own server only.
     // Everything a real visitor or a search crawler asks for is a real asset,
-    // already served above, so none of this touches them. See src/labyrinth.js.
-    // LABYRINTH_OFF disables it; LABYRINTH_DELAY_MS tunes the trickle length.
-    const trap = labyrinth(request, {
-      disabled: Boolean(env.LABYRINTH_OFF),
-      delayMs: Number(env.LABYRINTH_DELAY_MS) || undefined,
-      onHit: (hit) => console.log("labyrinth", JSON.stringify(hit)),
+    // already served above, so none of this touches them. See src/labrynth.js.
+    // LABRYNTH_OFF disables it; LABRYNTH_DELAY_MS tunes the trickle length.
+    const trap = labrynth(request, {
+      disabled: Boolean(env.LABRYNTH_OFF),
+      delayMs: Number(env.LABRYNTH_DELAY_MS) || undefined,
+      onHit: (hit) => console.log("labrynth", JSON.stringify(hit)),
     });
     if (trap) return trap;
 
