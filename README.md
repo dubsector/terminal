@@ -74,6 +74,7 @@ most apps show its first frame), with a sharper still for X (`twitter:image`).
 | `src/linux.js` | The v86 machine behind `reboot`, loaded only when it is needed. |
 | `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, the Labrynth, then the static assets. |
 | `src/labrynth.js` | Self-contained trap: decoys served to scanners that probe for files (`/.env`, `/.git/config`, …) that were never here. |
+| `src/dashboard.js`, `src/labrynth-*.js` | The private Labrynth dashboard: login, stats, provider names and probe classification. |
 | `src/analytics.js` | Matomo tracking. |
 | `src/assets/` | The baked model and light maps (written by `tools/blender/build_scene.py`). |
 | `src/share/` | Link-preview images (written by `tools/share/make.mjs`). |
@@ -178,8 +179,8 @@ is recognised by its user agent and its `/.artex_id` marker.
 `X-OpenHack-Engagement` header (by design, so a target can spot the traffic) —
 any request carrying it is trapped on whatever path it asks for, not just the
 bait list. Every trapped request is handed to an `onHit` callback (`{ path,
-kind, tool, ip, userAgent, at }`); here it just logs a line, but it is the hook
-the metrics dashboard hangs off.
+kind, tool, ip, userAgent, at }`, plus a promise for how long the scanner
+stayed); it is the hook the metrics dashboard hangs off.
 
 `labrynth.js` is self-contained and dependency-free, built only on standard
 web APIs, so it can be lifted out and bolted onto another site in one line:
@@ -196,10 +197,37 @@ return env.ASSETS.fetch(request);   // everyone else, untouched
 
 [`src/dashboard.js`](src/dashboard.js) records every trapped hit in a
 [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
-dataset and serves a private page at **`/lab`** charting the activity:
-probes over 24h and 7 days, top probed paths, a breakdown by decoy type and by
-tool, and the busiest source IPs. Both the writes and the read queries sit
-inside the free plan (100,000 writes and 10,000 read queries a day).
+dataset and serves a private page at **`/lab`** charting the activity over the
+last 24 hours, 7, 30 or 90 days. The headline is how much scanner time the
+traps have wasted, split by trap and by provider. Below that: probes over time,
+providers, countries, what the scanners were after, which tools they look
+like, how the IPs behave, and sortable, filterable lists of the latest probes
+and the busiest IPs. A probe is one trapped request; the count of different
+IPs is shown beside it. Both the writes and the read queries sit
+inside the free plan (100,000 writes and 10,000 read queries a day; one page
+view is nine queries).
+
+Each hit is stored with the network (AS number and organization), country and
+city that Cloudflare attaches to the request, so no outside lookup service is
+involved. [`src/labrynth-providers.js`](src/labrynth-providers.js) turns the
+network into a provider name (AWS, Google Cloud, Hetzner, …) when the page is
+read, so adding a provider there also relabels hits already stored. Hits
+recorded before these fields existed show no network.
+[`src/labrynth-report.js`](src/labrynth-report.js) holds the queries, graphs
+and lists.
+
+Time wasted is measured, not assumed: each probe is stored when the scanner
+leaves, with how long it stayed connected and whether it waited for the whole
+decoy. A scanner that hangs up after two seconds counts for about two seconds,
+not the full trickle. The Worker hears about a hang-up through
+`request.signal` (the `enable_request_signal` flag in `wrangler.toml`), which
+can lag the real disconnect by a second or so.
+
+[`src/labrynth-classify.js`](src/labrynth-classify.js) sorts probes by what
+they were after (passwords and keys, source code, backups, WordPress, admin
+logins), by tool, and each IP by behavior (one-off, burst, repeat visitor).
+Like the provider names these are worked out when the page is read. The tool
+label leans on the user agent, which a scanner can set to anything.
 
 Login is an OpenID Connect flow against a [Pocket ID](https://pocket-id.org)
 instance, handled in the Worker itself — no Cloudflare Access or other gateway
