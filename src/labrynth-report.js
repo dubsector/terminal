@@ -8,8 +8,14 @@
 import { providerFor } from "./labrynth-providers.js";
 import { targetFor, clientFor, behaviorFor } from "./labrynth-classify.js";
 
-export const esc = (s) =>
-  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// Most values need no escaping, and this runs for every cell on the page, so
+// look before replacing.
+const UNSAFE = /[&<>"]/;
+export function esc(value) {
+  const s = String(value);
+  if (!UNSAFE.test(s)) return s;
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -24,14 +30,17 @@ const DEFAULT_RANGE = "7d";
 const RECENT_LIMIT = 300;
 const SOURCE_LIMIT = 100;
 // Rows fetched for a breakdown that is worked out here rather than in SQL.
-const FOLD_LIMIT = 1000;
+const FOLD_LIMIT = 500;
 
 // What each decoy is, by the kind labrynth.js gives it.
 const TRAPS = { env: "Fake secrets file", git: "Fake git repo", json: "Fake JSON credentials", index: "Fake folder maze" };
 const trapName = (kind) => (Object.hasOwn(TRAPS, kind) ? TRAPS[kind] : kind || "(none)");
 
 const text = (v) => (v == null ? "" : String(v));
-const fmt = (n) => Number(n).toLocaleString("en-US");
+// One shared formatter: toLocaleString builds a new one on every call, which
+// costs more CPU than the rest of the page put together.
+const NUMBERS = new Intl.NumberFormat("en-US");
+const fmt = (n) => NUMBERS.format(Number(n));
 // Milliseconds as "3h 12m", "4m 10s" or "6.8s".
 function duration(ms) {
   const s = Number(ms) / 1000;
