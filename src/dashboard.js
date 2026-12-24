@@ -39,7 +39,7 @@
 //   LABRYNTH_AE_TOKEN     API token (Account Analytics: Read)  (Worker secret)
 
 const DATASET = "labrynth";
-const BASE = "/labrynth";
+const BASE = "/lab";
 const SESSION_TTL = 8 * 3600; // seconds
 const LOGIN_TTL = 600; // seconds the login round-trip cookie lives
 
