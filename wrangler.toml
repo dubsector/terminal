@@ -5,3 +5,11 @@ main = "src/worker.js"
 [assets]
 directory = "./dist"
 binding = "ASSETS"
+
+# Scanner hits land here for the Labrynth dashboard (src/dashboard.js). The
+# dataset is created on the first write; nothing else is needed to deploy. The
+# dashboard itself also needs CF_ACCOUNT_ID + ACCESS_TEAM_DOMAIN + ACCESS_AUD
+# vars and a LABRYNTH_AE_TOKEN secret - see the README.
+[[analytics_engine_datasets]]
+binding = "LABRYNTH_AE"
+dataset = "labrynth"

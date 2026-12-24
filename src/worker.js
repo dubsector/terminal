@@ -4,6 +4,7 @@
 // Matomo hostname stays private, and the visitor's real IP still reaches
 // Matomo via X-Visitor-IP.
 import { labrynth } from "./labrynth.js";
+import { dashboard, recordHit } from "./dashboard.js";
 
 const MATOMO_SCRIPT_PATH = "/mtm/mtm.js";
 const MATOMO_TRACK_PATH = "/mtm/mtm.php";
@@ -73,6 +74,11 @@ export default {
       return proxyToMatomo(request, env, "/matomo.php");
     }
 
+    // The private metrics dashboard (/labrynth), gated by Cloudflare Access.
+    // Fail-closed: it serves nothing until Access is configured. See dashboard.js.
+    const panel = await dashboard(request, env);
+    if (panel) return panel;
+
     // Scanners probing for files that were never here (/.env, /wp-login.php,
     // dropped backups) reach this point - no real asset matched. Instead of a
     // clean 404 that sends them straight to the next target, send them into
@@ -83,7 +89,10 @@ export default {
     const trap = labrynth(request, {
       disabled: Boolean(env.LABRYNTH_OFF),
       delayMs: Number(env.LABRYNTH_DELAY_MS) || undefined,
-      onHit: (hit) => console.log("labrynth", JSON.stringify(hit)),
+      onHit: (hit) => {
+        console.log("labrynth", JSON.stringify(hit));
+        recordHit(env, hit);
+      },
     });
     if (trap) return trap;
 
