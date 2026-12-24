@@ -184,15 +184,35 @@ async function query(env, sql) {
 const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+// The Labrynth mark: a pixel minotaur on a 16x16 grid, as filled column ranges
+// per row (row 0 at the top). Rendered to 32-unit cells on a 512 viewBox.
+const MINOTAUR = [
+  [[0, 0], [15, 15]], [[0, 1], [14, 15]], [[0, 1], [14, 15]], [[0, 2], [13, 15]],
+  [[1, 14]], [[2, 13]], [[0, 1], [3, 12], [14, 15]], [[1, 3], [6, 9], [12, 14]],
+  [[3, 4], [7, 8], [11, 12]], [[3, 12]], [[4, 11]], [[4, 11]],
+  [[4, 4], [7, 8], [11, 11]], [[4, 11]], [[5, 5], [10, 10]], [[6, 9]],
+];
+const MINOTAUR_RECTS = MINOTAUR.map((ranges, r) =>
+  ranges.map(([a, b]) => `<rect x="${a * 32}" y="${r * 32}" width="${(b - a + 1) * 32}" height="32"/>`).join("")
+).join("");
+const LOGO = `<svg class="logo" viewBox="0 0 512 512" fill="#33f533" shape-rendering="crispEdges" aria-hidden="true">${MINOTAUR_RECTS}</svg>`;
+const FAVICON =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#001000"/>` +
+      `<g transform="translate(64 64) scale(.75)" fill="#33f533" shape-rendering="crispEdges">${MINOTAUR_RECTS}</g></svg>`
+  );
+
 function page(title, bodyHtml) {
   return (
     `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
-    `<meta name="robots" content="noindex, nofollow"><title>${esc(title)}</title>` +
+    `<meta name="robots" content="noindex, nofollow"><link rel="icon" href="${FAVICON}"><title>${esc(title)}</title>` +
     `<style>` +
     `:root{color-scheme:dark}body{margin:0;padding:2rem;background:#0b0e14;color:#c9d1d9;` +
     `font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
-    `h1{font-size:1.2rem;margin:0 0 .25rem}.sub{color:#768390;margin:0 0 1.5rem}` +
+    `h1{font-size:1.2rem;margin:0 0 .25rem}.logo{width:1.35em;height:1.35em;vertical-align:-.28em;margin-right:.45em}` +
+    `.sub{color:#768390;margin:0 0 1.5rem}` +
     `a{color:#58a6ff}.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}` +
     `.card{background:#12161f;border:1px solid #1f2430;border-radius:8px;padding:1rem}` +
     `.card h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:#768390;margin:0 0 .75rem}` +
@@ -222,7 +242,7 @@ function htmlResponse(html, status = 200, extraHeaders) {
   if (extraHeaders) for (const [k, v] of extraHeaders) headers.append(k, v);
   return new Response(html, { status, headers });
 }
-const locked = (msg) => htmlResponse(page("Labrynth", `<h1>Labrynth</h1><p class="sub">${esc(msg)}</p>`), 403);
+const locked = (msg) => htmlResponse(page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">${esc(msg)}</p>`), 403);
 
 // ---- the handler ---------------------------------------------------------
 
@@ -244,7 +264,7 @@ export async function dashboard(request, env) {
   const redirectUri = `${url.origin}${BASE}/callback`;
 
   if (path === `${BASE}/logout`) {
-    return htmlResponse(page("Labrynth", `<h1>Labrynth</h1><p class="sub">Signed out. <a href="${BASE}">Sign in again</a>.</p>`), 200, [
+    return htmlResponse(page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">Signed out. <a href="${BASE}">Sign in again</a>.</p>`), 200, [
       ["set-cookie", setCookie("labrynth_session", "", 0)],
     ]);
   }
@@ -254,7 +274,7 @@ export async function dashboard(request, env) {
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
     if (!stash || !code || !state || state !== stash.state) {
-      return htmlResponse(page("Labrynth", `<h1>Labrynth</h1><p class="sub">Login expired or mismatched. <a href="${BASE}">Try again</a>.</p>`), 400);
+      return htmlResponse(page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">Login expired or mismatched. <a href="${BASE}">Try again</a>.</p>`), 400);
     }
     try {
       const doc = await discover(cfg.issuer);
@@ -281,7 +301,7 @@ export async function dashboard(request, env) {
         .filter(Boolean);
       if (allow.length && !allow.includes(email)) {
         return htmlResponse(
-          page("Labrynth", `<h1>Labrynth</h1><p class="sub">Signed in as ${esc(email)}, but that account is not allowed here.</p>`),
+          page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">Signed in as ${esc(email)}, but that account is not allowed here.</p>`),
           403,
           [["set-cookie", setCookie("labrynth_oidc", "", 0)]]
         );
@@ -297,7 +317,7 @@ export async function dashboard(request, env) {
         ]
       );
     } catch (err) {
-      return htmlResponse(page("Labrynth", `<h1>Labrynth</h1><p class="sub">Sign-in failed: ${esc(err.message)}. <a href="${BASE}">Try again</a>.</p>`), 502);
+      return htmlResponse(page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">Sign-in failed: ${esc(err.message)}. <a href="${BASE}">Try again</a>.</p>`), 502);
     }
   }
 
@@ -337,7 +357,7 @@ export async function dashboard(request, env) {
     return htmlResponse(
       page(
         "Labrynth",
-        `<h1>Labrynth</h1><p class="sub">Signed in as ${esc(session.email)}. Analytics not configured — set CF_ACCOUNT_ID and the LABRYNTH_AE_TOKEN secret.</p>`
+        `<h1>${LOGO}Labrynth</h1><p class="sub">Signed in as ${esc(session.email)}. Analytics not configured — set CF_ACCOUNT_ID and the LABRYNTH_AE_TOKEN secret.</p>`
       )
     );
   }
@@ -354,7 +374,7 @@ export async function dashboard(request, env) {
     ]);
     const toRows = (r) => r.map((x) => ({ label: x.k === "" ? "(none)" : x.k, n: Number(x.n) }));
     const body =
-      `<h1>Labrynth</h1><p class="sub">Scanner activity · signed in as ${esc(session.email)} · <a href="${BASE}/logout">sign out</a></p>` +
+      `<h1>${LOGO}Labrynth</h1><p class="sub">Scanner activity · signed in as ${esc(session.email)} · <a href="${BASE}/logout">sign out</a></p>` +
       `<div class="grid">` +
       `<div class="card"><h2>Probes · last 24h</h2><div class="big">${num(d1, "n")}</div></div>` +
       `<div class="card"><h2>Probes · last 7 days</h2><div class="big">${num(d7, "n")}</div></div>` +
@@ -365,6 +385,6 @@ export async function dashboard(request, env) {
       `</div>`;
     return htmlResponse(page("Labrynth", body));
   } catch (err) {
-    return htmlResponse(page("Labrynth", `<h1>Labrynth</h1><p class="sub">Signed in as ${esc(session.email)}. Query failed: ${esc(err.message)}</p>`), 502);
+    return htmlResponse(page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">Signed in as ${esc(session.email)}. Query failed: ${esc(err.message)}</p>`), 502);
   }
 }
