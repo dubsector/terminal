@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.2"
   },
   "overrides": {
     "undici": "7.30.2"
