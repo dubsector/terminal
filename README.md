@@ -290,6 +290,12 @@ LABRYNTH_IGNORE_IPS`. Probes from them are still trapped but not recorded, and
 what was already recorded from them is left out of the dashboard and the
 learning. A secret keeps the addresses out of the code and the configuration.
 
+Probes stored before the network was recorded kept only their address. The
+hourly run looks a few of those addresses up at [RIPEstat](https://stat.ripe.net),
+a public registry service, and remembers who runs their network so the
+dashboard can name a provider for them. Only the bare address of a scanner is
+sent. Set `LABRYNTH_LOOKUP_OFF` to stop it.
+
 `LABRYNTH_OFF` still disables the trap; the dashboard route stays up (locked)
 regardless.
 

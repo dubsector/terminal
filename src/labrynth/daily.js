@@ -276,3 +276,55 @@ export async function tick(env, options = {}) {
   await work.save();
   return { ok, note: notes.join("; ") };
 }
+
+// ---- networks for older probes ---------------------------------------------
+
+// Probes stored before the network was recorded kept their address. Each
+// hourly run looks a few of those addresses up at RIPEstat, the public
+// registry service of the European internet registry, and remembers who runs
+// their network, so the dashboard can show a provider for them. This is the
+// one place Labrynth sends anything to an outside service besides the optional
+// research: the bare address of a scanner, nothing else. Twenty an hour keeps
+// well inside the free plan's limit on outgoing requests.
+const LOOKUPS_PER_RUN = 20;
+const REMEMBERED = 3000;
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+
+export function normalizeNetworks(doc) {
+  const ips = {};
+  if (doc && typeof doc === "object" && doc.v === 1 && doc.ips && typeof doc.ips === "object") {
+    for (const [ip, e] of Object.entries(doc.ips)) {
+      if (ADDRESS.test(ip) && e && typeof e === "object") ips[ip] = { a: Math.max(0, Math.round(Number(e.a) || 0)), o: String(e.o || "").slice(0, 120), t: Number(e.t) || 0 };
+    }
+  }
+  return { v: 1, ips };
+}
+
+export async function fillNetworks(env, options = {}) {
+  if (!env.LABRYNTH_KV || !canQuery(env) || env.LABRYNTH_LOOKUP_OFF) return "skipped";
+  const send = options.fetch || fetch;
+  const now = Math.floor((Number(options.now) || Date.now()) / 1000);
+  const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n FROM ${DATASET} WHERE ${since(env, 90)} AND blob5 = '' GROUP BY ip ORDER BY n DESC LIMIT 400`);
+  const doc = normalizeNetworks(await readDoc(env, KEYS.networks));
+  const todo = rows.map((r) => String(r.ip || "").toLowerCase()).filter((ip) => ADDRESS.test(ip) && !Object.hasOwn(doc.ips, ip)).slice(0, LOOKUPS_PER_RUN);
+  if (!todo.length) return "nothing to look up";
+  let found = 0;
+  await Promise.all(
+    todo.map(async (ip) => {
+      try {
+        const res = await send(`https://stat.ripe.net/data/prefix-overview/data.json?resource=${encodeURIComponent(ip)}&sourceapp=labrynth`, { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) return; // Try this one again on a later run.
+        const body = await res.json();
+        const first = body && body.data && Array.isArray(body.data.asns) ? body.data.asns[0] : null;
+        // No network announces it: remembered as such, so it is not asked about again.
+        doc.ips[ip] = first && Number(first.asn) > 0 ? { a: Math.round(Number(first.asn)), o: String(first.holder || "").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120), t: now } : { a: 0, o: "", t: now };
+        if (doc.ips[ip].a) found++;
+      } catch {
+        // The registry was slow or unreachable; a later run will ask again.
+      }
+    })
+  );
+  const kept = Object.entries(doc.ips).sort((a, b) => b[1].t - a[1].t).slice(0, REMEMBERED);
+  await writeDoc(env, KEYS.networks, { v: 1, ips: Object.fromEntries(kept) });
+  return `looked up ${todo.length}, found ${found}`;
+}

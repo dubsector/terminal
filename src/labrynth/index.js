@@ -139,6 +139,12 @@ export function labrynthMiss(request, env) {
 
 export async function labrynthScheduled(controller, env, ctx) {
   if (env.LABRYNTH_ROLE === "trap" || !env.LABRYNTH_KV) return;
-  const { tick } = await import("./daily.js");
-  await tick(env, { now: controller.scheduledTime || Date.now() });
+  const { tick, fillNetworks } = await import("./daily.js");
+  const now = controller.scheduledTime || Date.now();
+  await tick(env, { now });
+  try {
+    await fillNetworks(env, { now });
+  } catch (err) {
+    console.log("labrynth", "network lookup failed:", String(err && err.message));
+  }
 }

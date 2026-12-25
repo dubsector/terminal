@@ -8,7 +8,9 @@
 //   pacing  the pacing mix, written only by the daily job
 //   inbox   suggestions waiting for the owner, written only by the daily job
 //   job     where the daily job has got to, written only by the daily job
-export const KEYS = { rules: "labrynth/rules", pacing: "labrynth/pacing", inbox: "labrynth/inbox", job: "labrynth/job" };
+//   networks  who runs the network of addresses recorded without one, as looked
+//           up at a public registry; written only by the hourly run
+export const KEYS = { rules: "labrynth/rules", pacing: "labrynth/pacing", inbox: "labrynth/inbox", job: "labrynth/job", networks: "labrynth/networks" };
 
 export const DATASET = "labrynth";
 export const MISSES = "labrynth_misses";

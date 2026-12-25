@@ -292,11 +292,12 @@ export async function dashboard(request, env) {
     return learn(request, env, { ...context, form });
   }
 
-  const [{ report, REPORT_CSS, REPORT_JS }, { waiting }, rulesDoc, inbox] = await Promise.all([
+  const [{ report, REPORT_CSS, REPORT_JS }, { waiting }, rulesDoc, inbox, networks] = await Promise.all([
     import("./report.js"),
     import("./suggest.js"),
     readDoc(env, KEYS.rules),
     readDoc(env, KEYS.inbox),
+    readDoc(env, KEYS.networks),
   ]);
   const rules = normalizeRules(rulesDoc);
   const tabs = [
@@ -308,7 +309,7 @@ export async function dashboard(request, env) {
     return htmlResponse(page("Labrynth", head + `<p class="sub">Analytics is not configured: set CF_ACCOUNT_ID and the LABRYNTH_AE_TOKEN secret.</p>`), 200, [secure()]);
   }
 
-  const body = head + (await report((text) => sql(env, text), { dataset: DATASET, base: BASE, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, except: withoutIgnored(env) }));
+  const body = head + (await report((text) => sql(env, text), { dataset: DATASET, base: BASE, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, except: withoutIgnored(env), networks }));
   const nonce = randB64url(16);
   return htmlResponse(page("Labrynth", body, { css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }
