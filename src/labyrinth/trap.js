@@ -1,8 +1,8 @@
-// Labrynth - a drop-in trap for the scanners that probe every site on the
+// Labyrinth - a drop-in trap for the scanners that probe every site on the
 // internet for files that only exist on a misconfigured one: /.env,
 // /.git/config, /wp-login.php, dropped .sql dumps, backup.zip. On a site where
 // none of those exist, the honest answer is a 404, which just tells the
-// scanner to move on to the next host. Labrynth answers slowly and with
+// scanner to move on to the next host. Labyrinth answers slowly and with
 // decoys instead, so the scanner wastes its time here and carries away nothing
 // but junk.
 //
@@ -11,13 +11,13 @@
 // Cloudflare Workers, Deno, Bun, or anywhere else with fetch. Bolt it onto a
 // site in one line, after your real routes and before your own 404:
 //
-//     import { labrynth } from "./labrynth/trap.js";
+//     import { labyrinth } from "./labyrinth/trap.js";
 //     // ... inside your fetch handler:
-//     const trap = labrynth(request, { onHit });
+//     const trap = labyrinth(request, { onHit });
 //     if (trap) return trap;
 //     return env.ASSETS.fetch(request);   // your normal response
 //
-// labrynth(request, options?) returns a Response when the request is a GET for
+// labyrinth(request, options?) returns a Response when the request is a GET for
 // a path only a scanner would ask for, and null for everything else - so real
 // visitors and search crawlers pass straight through, untouched.
 //
@@ -40,7 +40,7 @@
 //             treat as bait, on top of the built-in list
 //   isBait    function (pathname) => boolean, for bait that is not a pattern
 //             (a list kept somewhere, say); also on top of the built-in list
-//   disabled  true to turn Labrynth off and let every request fall through
+//   disabled  true to turn Labyrinth off and let every request fall through
 //   onHit     function called once per trapped request with a plain record:
 //             { path, kind, tool, ip, userAgent, at, site, steps, delayMs,
 //             pace } - wire it to your logs, analytics, or a metrics store.
@@ -57,7 +57,7 @@ export const DEFAULTS = { delayMs: 7000, maxDepth: 12 };
 
 // Paths that only a scanner would ever ask for. Matched against the lowercased
 // pathname. Kept deliberately narrow: an honest typo for a real page should
-// still get an ordinary 404, not the Labrynth.
+// still get an ordinary 404, not the Labyrinth.
 const BAIT = [
   /(^|\/)\.env(\.[a-z]+)?$/, //          .env, .env.local, .env.production
   /(^|\/)\.git(\/|$)/, //                .git/, .git/config, .git/HEAD
@@ -311,7 +311,7 @@ function timeStay(signal, totalMs) {
 // more pieces, not longer gaps: aim for one every two seconds or so.
 const pieces = (delayMs) => Math.max(16, Math.min(64, Math.ceil(delayMs / 2000)));
 
-export function labrynth(request, options = {}) {
+export function labyrinth(request, options = {}) {
   const { maxDepth = DEFAULTS.maxDepth, patterns = [], disabled = false, onHit, pace } = options;
   const flatDelay = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
   if (disabled || request.method !== "GET") return null;

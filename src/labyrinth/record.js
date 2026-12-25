@@ -6,7 +6,7 @@
 // Stored rows are read back by position (blob1, double1, ...), so only ever
 // add to the END of these lists. Rows from before a field was added lack it.
 //
-//   Probes (binding LABRYNTH_AE)
+//   Probes (binding LABYRINTH_AE)
 //     blob1 path          blob6 AS organization   blob11 pacing given ("door:file")
 //     blob2 decoy kind    blob7 country           blob12 client signature
 //     blob3 tool          blob8 city              blob13 stack signature
@@ -16,7 +16,7 @@
 //     double2 ms held     double4 ms planned      double5 doors already passed
 //     index1 IP
 //
-//   Misses (binding LABRYNTH_MISS_AE)
+//   Misses (binding LABYRINTH_MISS_AE)
 //     blob1 path          blob5 AS number         blob9  client signature
 //     blob2 method        blob6 AS organization   blob10 stack signature
 //     blob3 kind of bot   blob7 country           blob11 "1" if it says it is a crawler
@@ -48,12 +48,12 @@ export function clientOf(request) {
 const text = (value, max) => String(value === undefined || value === null ? "" : value).slice(0, max);
 
 export function recordHit(env, hit, request, client) {
-  if (!env || !env.LABRYNTH_AE) return;
+  if (!env || !env.LABYRINTH_AE) return;
   const cf = (request && request.cf) || {};
   const c = client || {};
   const pace = hit.pace || {};
   try {
-    env.LABRYNTH_AE.writeDataPoint({
+    env.LABYRINTH_AE.writeDataPoint({
       blobs: [
         text(hit.path, 200),
         text(hit.kind, 20),
@@ -87,11 +87,11 @@ export function recordHit(env, hit, request, client) {
 }
 
 export function recordMiss(env, request, client, type) {
-  if (!env || !env.LABRYNTH_MISS_AE) return;
+  if (!env || !env.LABYRINTH_MISS_AE) return;
   const cf = request.cf || {};
   const url = new URL(request.url);
   try {
-    env.LABRYNTH_MISS_AE.writeDataPoint({
+    env.LABYRINTH_MISS_AE.writeDataPoint({
       blobs: [
         text(url.pathname, 200),
         text(request.method, 12),

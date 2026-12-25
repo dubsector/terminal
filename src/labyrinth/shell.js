@@ -1,4 +1,4 @@
-// The page around every Labrynth dashboard view: the mark, the frame, the
+// The page around every Labyrinth dashboard view: the mark, the frame, the
 // styles shared by the pages, and the headers every response carries.
 
 // Most values need no escaping, and this runs for every cell on a page, so
@@ -10,7 +10,7 @@ export function esc(value) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-// The Labrynth mark: a pixel minotaur on a 16x16 grid, as filled column ranges
+// The Labyrinth mark: a pixel minotaur on a 16x16 grid, as filled column ranges
 // per row (row 0 at the top). Rendered to 32-unit cells on a 512 viewBox.
 const MINOTAUR = [
   [[0, 0], [15, 15]], [[0, 1], [14, 15]], [[0, 1], [14, 15]], [[0, 2], [13, 15]],
@@ -83,7 +83,7 @@ export const secure = (nonce) => [
 // The heading every signed-in page starts with. tabs: [{ href, label, count }].
 export function heading(session, base, tabs, current) {
   return (
-    `<h1>${LOGO}Labrynth</h1><p class="sub">Signed in as ${esc(session.email)} · <a href="${base}/logout">sign out</a></p>` +
+    `<h1>${LOGO}Labyrinth</h1><p class="sub">Signed in as ${esc(session.email)} · <a href="${base}/logout">sign out</a></p>` +
     `<nav class="tabs" aria-label="Pages">` +
     tabs
       .map((t) => {
@@ -95,4 +95,4 @@ export function heading(session, base, tabs, current) {
   );
 }
 
-export const plain = (message, extra = "") => page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">${esc(message)}${extra}</p>`);
+export const plain = (message, extra = "") => page("Labyrinth", `<h1>${LOGO}Labyrinth</h1><p class="sub">${esc(message)}${extra}</p>`);

@@ -1,13 +1,13 @@
-// The parts of Labrynth that decide things from untrusted input.
+// The parts of Labyrinth that decide things from untrusted input.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { labrynth, mazeSteps } from "../../src/labrynth/trap.js";
-import { pace, patience, learn, defaultPolicy, normalizePolicy, hashUnit, DOORS, FILES } from "../../src/labrynth/pacing.js";
-import { applyAction, normalizeRules, emptyRules, cleanBait, cleanName, neverBait, labelFor, learnedBait, baitId } from "../../src/labrynth/rules.js";
-import { clientFor, signatures, isCrawler } from "../../src/labrynth/classify.js";
-import { labelSuggestions, baitSuggestions, waiting } from "../../src/labrynth/suggest.js";
-import { buildRequest, patternsFrom, readAnswer, costUsd, research } from "../../src/labrynth/research.js";
-import { literal, ignoredIps, isIgnored, withoutIgnored } from "../../src/labrynth/store.js";
+import { labyrinth, mazeSteps } from "../../src/labyrinth/trap.js";
+import { pace, patience, learn, defaultPolicy, normalizePolicy, hashUnit, DOORS, FILES } from "../../src/labyrinth/pacing.js";
+import { applyAction, normalizeRules, emptyRules, cleanBait, cleanName, neverBait, labelFor, learnedBait, baitId } from "../../src/labyrinth/rules.js";
+import { clientFor, signatures, isCrawler } from "../../src/labyrinth/classify.js";
+import { labelSuggestions, baitSuggestions, waiting } from "../../src/labyrinth/suggest.js";
+import { buildRequest, patternsFrom, readAnswer, costUsd, research } from "../../src/labyrinth/research.js";
+import { literal, ignoredIps, isIgnored, withoutIgnored } from "../../src/labyrinth/store.js";
 
 const get = (path, headers = {}) => new Request(`https://site.test${path}`, { headers });
 
@@ -21,16 +21,16 @@ test("the maze knows how many doors a path has come through", () => {
 
 test("the trap paces a request, reports it, and survives a broken pacer", async () => {
   let hit;
-  const res = labrynth(get("/admin/config/"), { pace: (info) => ({ delayMs: 40, tag: "quick:long", seen: info }), onHit: (h) => (hit = h) });
+  const res = labyrinth(get("/admin/config/"), { pace: (info) => ({ delayMs: 40, tag: "quick:long", seen: info }), onHit: (h) => (hit = h) });
   assert.equal(res.status, 200);
   assert.deepEqual([hit.delayMs, hit.steps, hit.site, hit.pace.tag, hit.pace.seen.kind], [40, 1, "site.test", "quick:long", "door"]);
   await res.text();
-  const flat = labrynth(get("/.env"), { delayMs: 30, pace: () => { throw new Error("no"); }, onHit: (h) => (hit = h) });
+  const flat = labyrinth(get("/.env"), { delayMs: 30, pace: () => { throw new Error("no"); }, onHit: (h) => (hit = h) });
   assert.equal(hit.delayMs, 30);
   await flat.text();
-  assert.equal(labrynth(get("/about")), null);
-  assert.ok(labrynth(get("/actuator/env"), { delayMs: 10, isBait: (p) => p === "/actuator/env" }));
-  assert.equal(labrynth(new Request("https://site.test/.env", { method: "POST" })), null);
+  assert.equal(labyrinth(get("/about")), null);
+  assert.ok(labyrinth(get("/actuator/env"), { delayMs: 10, isBait: (p) => p === "/actuator/env" }));
+  assert.equal(labyrinth(new Request("https://site.test/.env", { method: "POST" })), null);
 });
 
 test("a bot keeps its pacing, and bots spread across the ways", () => {
@@ -196,10 +196,16 @@ test("a research run handles a pause, a refusal and an error without retrying in
 });
 
 test("the owner's own addresses are left out, and nothing else gets into a query", () => {
-  const env = { LABRYNTH_IGNORE_IPS: "203.0.113.7, 2001:DB8::1  x' OR '1'='1 ,, 198.51.100.2') --" };
+  const env = { LABYRINTH_IGNORE_IPS: "203.0.113.7, 2001:DB8::1  x' OR '1'='1 ,, 198.51.100.2') --" };
   assert.deepEqual(ignoredIps(env), ["203.0.113.7", "2001:db8::1"]);
   assert.equal(withoutIgnored(env), " AND index1 NOT IN ('203.0.113.7', '2001:db8::1')");
   assert.ok(isIgnored(env, "2001:db8::1") && !isIgnored(env, "203.0.113.8") && !isIgnored(env, null));
   assert.equal(withoutIgnored({}), "");
   assert.equal(isIgnored({}, "203.0.113.7"), false);
+});
+
+test("settings saved under the first spelling still count", async () => {
+  const { settings } = await import("../../src/labyrinth/index.js");
+  const env = settings({ LABRYNTH_CLAUDE_KEY: "old", LABRYNTH_DELAY_MS: "5", LABYRINTH_DELAY_MS: "9", OTHER: 1 });
+  assert.deepEqual([env.LABYRINTH_CLAUDE_KEY, env.LABYRINTH_DELAY_MS, env.OTHER], ["old", "9", 1]);
 });

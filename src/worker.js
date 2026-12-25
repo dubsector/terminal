@@ -3,7 +3,7 @@
 // isn't a third-party request (no adblock/tracker-list hit), the self-hosted
 // Matomo hostname stays private, and the visitor's real IP still reaches
 // Matomo via X-Visitor-IP.
-import { labrynthFetch, labrynthMiss, labrynthScheduled } from "./labrynth/index.js";
+import { labyrinthFetch, labyrinthMiss, labyrinthScheduled } from "./labyrinth/index.js";
 
 const MATOMO_SCRIPT_PATH = "/mtm/mtm.js";
 const MATOMO_TRACK_PATH = "/mtm/mtm.php";
@@ -73,24 +73,24 @@ export default {
       return proxyToMatomo(request, env, "/matomo.php");
     }
 
-    // Labrynth: the private dashboard at /lab, and the trap. Scanners probing
+    // Labyrinth: the private dashboard at /lab, and the trap. Scanners probing
     // for files that were never here (/.env, /wp-login.php, dropped backups)
     // reach this point because no real asset matched. Instead of a clean 404
     // that sends them straight to the next target, they get a slow trickle of
     // inert decoys. Everything a real visitor or a search crawler asks for is
     // a real asset, already served before this Worker runs, so none of this
-    // touches them. See src/labrynth/. LABRYNTH_OFF disables the trap.
-    const trapped = await labrynthFetch(request, env, ctx);
+    // touches them. See src/labyrinth/. LABYRINTH_OFF disables the trap.
+    const trapped = await labyrinthFetch(request, env, ctx);
     if (trapped) return trapped;
 
     const response = await env.ASSETS.fetch(request);
     // What nothing answered is noted: it is how new bait gets found.
-    if (response.status === 404) labrynthMiss(request, env);
+    if (response.status === 404) labyrinthMiss(request, env);
     return response;
   },
 
-  // Labrynth's daily learning job, a step at a time (see wrangler.toml).
+  // Labyrinth's daily learning job, a step at a time (see wrangler.toml).
   async scheduled(controller, env, ctx) {
-    await labrynthScheduled(controller, env, ctx);
+    await labyrinthScheduled(controller, env, ctx);
   },
 };
