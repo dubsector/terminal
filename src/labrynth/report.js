@@ -65,6 +65,8 @@ function queries(dataset, range, site, except) {
     totals:
       `SELECT ${n}, ${ms}, count(DISTINCT index1) AS ips, SUM(double3 * _sample_interval) AS stayed, ` +
       `sumIf(_sample_interval, double2 > 0) AS timed ${from} LIMIT 1`,
+    // Probes stored before the network was recorded, by address (see backfill()).
+    blank: `SELECT index1 AS ip, ${n}, ${ms} ${from} AND blob5 = '' GROUP BY ip ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     sites: `SELECT blob9 AS k, ${n} ${recent} GROUP BY k ORDER BY n DESC LIMIT 30`,
     time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
     networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
@@ -307,6 +309,46 @@ const sourceTable = (rows) =>
     ])
   );
 
+// Older probes were stored without their network. The address was kept, so
+// when the same address has been seen again since, what is known about it now
+// is applied to its older probes as the page is drawn. Nothing leaves the
+// site for this, and an address that never came back stays blank.
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+async function backfill(run, dataset, results) {
+  const blank = (r) => !text(r.asn) && ADDRESS.test(text(r.ip));
+  const wanted = new Set();
+  for (const rows of [results.blank.rows, results.recent.rows, results.sources.rows]) for (const r of rows) if (rows === results.blank.rows ? ADDRESS.test(text(r.ip)) : blank(r)) wanted.add(text(r.ip));
+  if (!wanted.size) return;
+  let known;
+  try {
+    known = await run(
+      `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, SUM(_sample_interval) AS n FROM ${dataset} ` +
+        `WHERE timestamp > NOW() - INTERVAL '90' DAY AND blob5 != '' AND index1 IN (${[...wanted].slice(0, 400).map((ip) => `'${ip}'`).join(", ")}) ` +
+        `GROUP BY ip, asn, org, country, city ORDER BY n DESC LIMIT 1000`
+    );
+  } catch {
+    return; // The page is complete without it.
+  }
+  const byIp = new Map();
+  for (const k of known) if (!byIp.has(text(k.ip))) byIp.set(text(k.ip), k);
+  for (const rows of [results.recent.rows, results.sources.rows]) {
+    for (const r of rows) {
+      const k = blank(r) && byIp.get(text(r.ip));
+      if (k) Object.assign(r, { asn: k.asn, org: k.org, country: text(r.country) || k.country, city: text(r.city) || k.city });
+    }
+  }
+  // Move what can now be placed out of the "no network" row of the totals.
+  const none = results.networks.rows.find((r) => !text(r.asn) && !text(r.org));
+  for (const b of results.blank.rows) {
+    const k = byIp.get(text(b.ip));
+    if (!k || !none) continue;
+    none.n = Number(none.n) - Number(b.n);
+    none.ms = Number(none.ms) - Number(b.ms);
+    results.networks.rows.push({ asn: k.asn, org: k.org, n: Number(b.n), ms: Number(b.ms) });
+  }
+  if (none && !(Number(none.n) > 0)) results.networks.rows.splice(results.networks.rows.indexOf(none), 1);
+}
+
 // ---- the report ----------------------------------------------------------
 
 // run(sql) resolves to an array of rows. rules are the owner's learned names
@@ -326,6 +368,7 @@ export async function report(run, { dataset, base, range: wanted, site: wantedSi
     })
   );
 
+  if (results.blank.rows.length) await backfill(run, dataset, results);
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;
