@@ -7,7 +7,7 @@
 // Almost everything shown here began as text a scanner sent, or as text a
 // model wrote after reading such text, so all of it goes through esc().
 import { esc, page, htmlResponse, secure, heading } from "./shell.js";
-import { readDoc, writeDoc, canQuery, KEYS } from "./store.js";
+import { readDoc, writeDoc, canQuery, ignoredIps, KEYS } from "./store.js";
 import { normalizeRules, applyAction, TARGETS } from "./rules.js";
 import { waiting } from "./suggest.js";
 import { normalizePolicy, DOORS, FILES, ANY, wayName } from "./pacing.js";
@@ -164,6 +164,7 @@ function jobSection(ctx, env, job, inbox, rules) {
     (rules.paused.learning ? `<p class="warn">Learning is switched off: nothing new is suggested and pacing stays as it is.</p>` : "") +
     (lines ? `<ul>${lines}</ul>` : "") +
     research +
+    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own (the LABRYNTH_IGNORE_IPS secret).` : "To keep your own tests out of the numbers, put your address in the LABRYNTH_IGNORE_IPS secret."}</p>` +
     `<div class="actions">` +
     form(ctx, { do: "run" }, button("Check for new patterns now")) +
     form(ctx, { do: "pause", what: "learning", on: rules.paused.learning ? "0" : "1" }, button(rules.paused.learning ? "Switch learning back on" : "Switch learning off", "quiet")) +

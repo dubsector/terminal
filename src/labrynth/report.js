@@ -49,8 +49,10 @@ const when = (t, style) => `<time data-t="${Number(t)}"${style ? ` data-style="$
 // A site name that is safe to put in a query and in a link: a plain host name.
 const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 
-function queries(dataset, range, site) {
-  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY`;
+// except is a ready-made piece of WHERE clause from the caller (the owner's
+// own addresses to leave out), or nothing.
+function queries(dataset, range, site, except) {
+  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY${except}`;
   // blob9 is the site the probe hit. Rows from before sites were recorded have none.
   const from = site ? `${recent} AND blob9 = '${site}'` : recent;
   // Analytics Engine samples under load; _sample_interval is how many real
@@ -309,13 +311,13 @@ const sourceTable = (rows) =>
 
 // run(sql) resolves to an array of rows. rules are the owner's learned names
 // (optional). Returns the HTML for the page body.
-export async function report(run, { dataset, base, range: wanted, site: wantedSite, rules }) {
+export async function report(run, { dataset, base, range: wanted, site: wantedSite, rules, except = "" }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? wantedSite : "";
   const results = {};
   await Promise.all(
-    Object.entries(queries(dataset, range, site)).map(async ([name, sql]) => {
+    Object.entries(queries(dataset, range, site, except)).map(async ([name, sql]) => {
       try {
         results[name] = { rows: await run(sql) };
       } catch (err) {
