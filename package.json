@@ -7,7 +7,6 @@
     "build": "node build.mjs",
     "dev": "node build.mjs --watch",
     "check:shell": "node tools/shell-check/run.mjs",
-    "check:labyrinth": "node --test tools/labyrinth-check/*.test.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
