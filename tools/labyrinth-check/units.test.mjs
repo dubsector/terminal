@@ -209,3 +209,31 @@ test("settings saved under the first spelling still count", async () => {
   const env = settings({ LABRYNTH_CLAUDE_KEY: "old", LABRYNTH_DELAY_MS: "5", LABYRINTH_DELAY_MS: "9", OTHER: 1 });
   assert.deepEqual([env.LABYRINTH_CLAUDE_KEY, env.LABYRINTH_DELAY_MS, env.OTHER], ["old", "9", 1]);
 });
+
+test("older addresses are looked up a few at a time and remembered", async () => {
+  const { fillNetworks, normalizeNetworks } = await import("../../src/labyrinth/daily.js");
+  const store = new Map([["labrynth/networks", JSON.stringify({ v: 1, ips: { "9.9.9.9": { a: 19281, o: "QUAD9", t: 5 }, "<bad>": { a: 1 } } })]]);
+  const env = { CF_ACCOUNT_ID: "a", LABYRINTH_AE_TOKEN: "t", LABYRINTH_KV: { get: async (k) => (store.has(k) ? JSON.parse(store.get(k)) : null), put: async (k, v) => void store.set(k, v) } };
+  const asked = [];
+  const rows = [{ ip: "9.9.9.9" }, { ip: "8.8.8.8" }, { ip: "x' OR 1" }, { ip: "192.0.2.1" }, { ip: "192.0.2.2" }, ...Array.from({ length: 40 }, (_, i) => ({ ip: `198.51.100.${i}` }))];
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ data: rows });
+  try {
+    const note = await fillNetworks(env, {
+      now: 1e12,
+      fetch: async (url) => {
+        const ip = new URL(url).searchParams.get("resource");
+        asked.push(ip);
+        if (ip === "192.0.2.2") return new Response("busy", { status: 503 });
+        return Response.json({ data: { asns: ip === "192.0.2.1" ? [] : [{ asn: 15169, holder: "GOOGLE - Google LLC" }] } });
+      },
+    });
+    assert.equal(asked.length, 20);
+    assert.ok(!asked.includes("9.9.9.9") && !asked.some((ip) => ip.includes("'")));
+    assert.match(note, /^looked up 20, found 18$/);
+    const saved = normalizeNetworks(JSON.parse(store.get("labrynth/networks"))).ips;
+    assert.deepEqual([saved["8.8.8.8"].a, saved["192.0.2.1"].a, saved["192.0.2.2"], saved["9.9.9.9"].o, saved["<bad>"]], [15169, 0, undefined, "QUAD9", undefined]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

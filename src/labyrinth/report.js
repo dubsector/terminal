@@ -311,15 +311,16 @@ const sourceTable = (rows) =>
 
 // Older probes were stored without their network. The address was kept, so
 // when the same address has been seen again since, what is known about it now
-// is applied to its older probes as the page is drawn. Nothing leaves the
-// site for this, and an address that never came back stays blank.
+// is applied to its older probes as the page is drawn. For an address that
+// never came back, the hourly run looks its network up at a public registry
+// (see fillNetworks in daily.js) and that answer is used here.
 const ADDRESS = /^[0-9a-f:.]{3,45}$/;
-async function backfill(run, dataset, results) {
+async function backfill(run, dataset, results, lookedUp) {
   const blank = (r) => !text(r.asn) && ADDRESS.test(text(r.ip));
   const wanted = new Set();
   for (const rows of [results.blank.rows, results.recent.rows, results.sources.rows]) for (const r of rows) if (rows === results.blank.rows ? ADDRESS.test(text(r.ip)) : blank(r)) wanted.add(text(r.ip));
   if (!wanted.size) return;
-  let known;
+  let known = [];
   try {
     known = await run(
       `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, SUM(_sample_interval) AS n FROM ${dataset} ` +
@@ -327,10 +328,16 @@ async function backfill(run, dataset, results) {
         `GROUP BY ip, asn, org, country, city ORDER BY n DESC LIMIT 1000`
     );
   } catch {
-    return; // The page is complete without it.
+    // The page is complete without it.
   }
   const byIp = new Map();
   for (const k of known) if (!byIp.has(text(k.ip))) byIp.set(text(k.ip), k);
+  // Then what the hourly run has looked up at the public registry.
+  const registry = (lookedUp && lookedUp.ips) || {};
+  for (const ip of wanted) {
+    const e = Object.hasOwn(registry, ip) ? registry[ip] : null;
+    if (e && Number(e.a) > 0 && !byIp.has(ip)) byIp.set(ip, { asn: String(e.a), org: text(e.o), country: "", city: "" });
+  }
   for (const rows of [results.recent.rows, results.sources.rows]) {
     for (const r of rows) {
       const k = blank(r) && byIp.get(text(r.ip));
@@ -353,7 +360,7 @@ async function backfill(run, dataset, results) {
 
 // run(sql) resolves to an array of rows. rules are the owner's learned names
 // (optional). Returns the HTML for the page body.
-export async function report(run, { dataset, base, range: wanted, site: wantedSite, rules, except = "" }) {
+export async function report(run, { dataset, base, range: wanted, site: wantedSite, rules, except = "", networks }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
   const site = SITE.test(wantedSite || "") ? wantedSite : "";
@@ -368,7 +375,7 @@ export async function report(run, { dataset, base, range: wanted, site: wantedSi
     })
   );
 
-  if (results.blank.rows.length) await backfill(run, dataset, results);
+  if (results.blank.rows.length) await backfill(run, dataset, results, networks);
   const providers = byProvider(results.networks.rows);
   const totals = results.totals.rows[0] || {};
   const count = (k) => Number(totals[k]) || 0;

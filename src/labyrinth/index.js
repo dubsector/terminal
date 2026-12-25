@@ -157,6 +157,12 @@ export function labyrinthMiss(request, rawEnv) {
 export async function labyrinthScheduled(controller, rawEnv, ctx) {
   const env = settings(rawEnv);
   if (env.LABYRINTH_ROLE === "trap" || !env.LABYRINTH_KV) return;
-  const { tick } = await import("./daily.js");
-  await tick(env, { now: controller.scheduledTime || Date.now() });
+  const { tick, fillNetworks } = await import("./daily.js");
+  const now = controller.scheduledTime || Date.now();
+  await tick(env, { now });
+  try {
+    await fillNetworks(env, { now });
+  } catch (err) {
+    console.log("labyrinth", "network lookup failed:", String(err && err.message));
+  }
 }
