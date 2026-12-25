@@ -185,7 +185,9 @@ async function query(env, sql) {
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
     method: "POST",
     headers: { authorization: `Bearer ${env.LABRYNTH_AE_TOKEN}`, "content-type": "text/plain" },
-    body: sql,
+    // Said outright: the documentation disagrees with itself about what comes
+    // back when the format is left out.
+    body: `${sql} FORMAT JSON`,
   });
   if (!res.ok) throw new Error(`SQL ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return (await res.json()).data || [];

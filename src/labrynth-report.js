@@ -65,20 +65,17 @@ function queries(dataset, range) {
   return {
     totals:
       `SELECT ${n}, ${ms}, count(DISTINCT index1) AS ips, SUM(double3 * _sample_interval) AS stayed, ` +
-      `sumIf(_sample_interval, double2 > 0) AS timed ${from}`,
-    time:
-      `SELECT toUnixTimestamp(timestamp) - toUnixTimestamp(timestamp) % ${range.bucket} AS t, ` +
-      `${n} ${from} GROUP BY t ORDER BY t`,
+      `sumIf(_sample_interval, double2 > 0) AS timed ${from} LIMIT 1`,
+    time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
     networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     countries: `SELECT blob7 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT 300`,
     paths: `SELECT blob1 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     traps: `SELECT blob2 AS k, ${ms} ${from} GROUP BY k ORDER BY ms DESC LIMIT 12`,
     clients: `SELECT blob3 AS tool, blob4 AS ua, ${n} ${from} GROUP BY tool, ua ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     sources:
-      `SELECT index1 AS ip, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
-      `MIN(toUnixTimestamp(timestamp)) AS first, MAX(toUnixTimestamp(timestamp)) AS last, ` +
-      `argMax(blob5, timestamp) AS asn, argMax(blob6, timestamp) AS org, argMax(blob7, timestamp) AS country ` +
-      `${from} GROUP BY ip ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+      `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
+      `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+      `${from} GROUP BY ip, asn, org, country ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     recent:
       `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob3 AS tool, ` +
       `blob4 AS ua, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, double2 AS ms ` +
