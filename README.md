@@ -284,6 +284,12 @@ and learn together.
    Optionally set `LABRYNTH_ALLOWED_EMAILS` (comma-separated) to limit who may
    sign in; leave it unset to allow any Pocket ID account.
 
+To keep your own tests out of the numbers, list your addresses (separated by
+commas) in the `LABRYNTH_IGNORE_IPS` secret: `npx wrangler secret put
+LABRYNTH_IGNORE_IPS`. Probes from them are still trapped but not recorded, and
+what was already recorded from them is left out of the dashboard and the
+learning. A secret keeps the addresses out of the code and the configuration.
+
 `LABRYNTH_OFF` still disables the trap; the dashboard route stays up (locked)
 regardless.
 

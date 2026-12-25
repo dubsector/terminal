@@ -9,7 +9,7 @@
 // through the day's steps, each with a run to itself, and a step that fails is
 // tried again the next hour. The heavy lifting is done by the queries; the
 // code here only handles tens of rows.
-import { sql, canQuery, readDoc, writeDoc, literal, KEYS, DATASET, MISSES } from "./store.js";
+import { sql, canQuery, readDoc, writeDoc, literal, withoutIgnored, KEYS, DATASET, MISSES } from "./store.js";
 import { normalizeRules } from "./rules.js";
 import { normalizeInbox, labelSuggestions, baitSuggestions, waiting } from "./suggest.js";
 import { learn, normalizePolicy, DEFAULTS } from "./pacing.js";
@@ -55,14 +55,15 @@ function workspace(env) {
   };
 }
 
-const since = (days) => `timestamp > NOW() - INTERVAL '${days}' DAY`;
+// Recent rows, minus anything from the owner's own addresses.
+const since = (env, days) => `timestamp > NOW() - INTERVAL '${days}' DAY${withoutIgnored(env)}`;
 const hexList = (values) => values.map(literal).join(", ");
 
 const steps = {
   async names(env, work, now) {
     const rules = normalizeRules(await work.get(KEYS.rules));
     // blob3 is the fingerprinted tool; blob12 and blob13 are the client's signatures.
-    const unnamed = `FROM ${DATASET} WHERE ${since(WINDOW_DAYS)} AND blob3 = '' AND blob12 != ''`;
+    const unnamed = `FROM ${DATASET} WHERE ${since(env, WINDOW_DAYS)} AND blob3 = '' AND blob12 != ''`;
     const [groups, stacks] = await Promise.all([
       sql(
         env,
@@ -111,7 +112,7 @@ const steps = {
     const rules = normalizeRules(await work.get(KEYS.rules));
     // In the misses dataset blob1 is the path, blob2 the method, blob3 the kind
     // of client, and blob11 is "1" when it says it is a search or AI crawler.
-    const missed = `FROM ${MISSES} WHERE ${since(WINDOW_DAYS)} AND blob2 = 'GET'`;
+    const missed = `FROM ${MISSES} WHERE ${since(env, WINDOW_DAYS)} AND blob2 = 'GET'`;
     const [rows, crawled] = await Promise.all([
       sql(
         env,
@@ -134,7 +135,7 @@ const steps = {
     if (rules.paused.pacing) return "pacing is switched off";
     // blob10 is the kind of bot, blob11 the pacing it was given. double2 is ms
     // held, double3 whether it stayed to the end, double4 the ms planned.
-    const paced = `FROM ${DATASET} WHERE ${since(PACING_DAYS)} AND blob11 != '' AND double2 > 0`;
+    const paced = `FROM ${DATASET} WHERE ${since(env, PACING_DAYS)} AND blob11 != '' AND double2 > 0`;
     const cap = DEFAULTS.capMs;
     const capped = `if(ms > ${cap}, ${cap}, ms)`;
     let arms;

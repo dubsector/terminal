@@ -38,6 +38,29 @@ export function literal(value) {
   return `'${s}'`;
 }
 
+// The owner's own addresses, from the LABRYNTH_IGNORE_IPS secret (separated by
+// commas or spaces). Their probes are still trapped but never recorded, and
+// anything already recorded from them is left out of every query, so testing
+// the trap does not skew the stats or what is learned. Kept as a secret so the
+// addresses appear nowhere in the code or the configuration.
+const ADDRESS = /^[0-9a-f:.]{3,45}$/;
+let parsed = { raw: null, list: [] };
+export function ignoredIps(env) {
+  const raw = String((env && env.LABRYNTH_IGNORE_IPS) || "");
+  if (parsed.raw !== raw) {
+    const list = raw.toLowerCase().split(/[\s,]+/).filter((ip) => ADDRESS.test(ip)).slice(0, 50);
+    parsed = { raw, list };
+  }
+  return parsed.list;
+}
+export const isIgnored = (env, ip) => Boolean(ip) && ignoredIps(env).includes(String(ip).toLowerCase());
+// A piece of a WHERE clause that leaves those addresses out; index1 is the IP.
+// Each one has been checked to be nothing but an address, so it is safe here.
+export function withoutIgnored(env) {
+  const list = ignoredIps(env);
+  return list.length ? ` AND index1 NOT IN (${list.map((ip) => `'${ip}'`).join(", ")})` : "";
+}
+
 export async function readDoc(env, key) {
   if (!env.LABRYNTH_KV) return null;
   try {

@@ -36,7 +36,7 @@
 //   LABRYNTH_AE_TOKEN       API token (Account Analytics: Read)  (Worker secret)
 
 import { page, plain, htmlResponse, secure, heading } from "./shell.js";
-import { sql, canQuery, readDoc, DATASET, KEYS } from "./store.js";
+import { sql, canQuery, readDoc, withoutIgnored, DATASET, KEYS } from "./store.js";
 import { normalizeRules } from "./rules.js";
 
 
@@ -308,7 +308,7 @@ export async function dashboard(request, env) {
     return htmlResponse(page("Labrynth", head + `<p class="sub">Analytics is not configured: set CF_ACCOUNT_ID and the LABRYNTH_AE_TOKEN secret.</p>`), 200, [secure()]);
   }
 
-  const body = head + (await report((text) => sql(env, text), { dataset: DATASET, base: BASE, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules }));
+  const body = head + (await report((text) => sql(env, text), { dataset: DATASET, base: BASE, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, except: withoutIgnored(env) }));
   const nonce = randB64url(16);
   return htmlResponse(page("Labrynth", body, { css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }

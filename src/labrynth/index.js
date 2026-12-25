@@ -36,7 +36,7 @@ import { pace, normalizePolicy } from "./pacing.js";
 import { normalizeRules, emptyRules, learnedBait, neverBait } from "./rules.js";
 import { clientFor } from "./classify.js";
 import { clientOf, recordHit, recordMiss } from "./record.js";
-import { KEYS } from "./store.js";
+import { KEYS, isIgnored } from "./store.js";
 
 export const DASHBOARD = "/lab";
 
@@ -115,6 +115,8 @@ export async function labrynthFetch(request, env, ctx) {
       const c = who();
       // Without pacing the kind of bot is still worth recording.
       if (!hit.pace) hit.pace = { type: clientFor(hit.tool, c.userAgent, rules, c.sig, c.stack), tag: "" };
+      // The owner testing the trap is not a scanner: trapped, but not counted.
+      if (isIgnored(env, hit.ip)) return;
       // Stored once the scanner has left, so the row says how long it stayed.
       ctx.waitUntil(stay.then((how) => recordHit(env, { ...hit, ...how }, request, c)));
     },
@@ -126,7 +128,7 @@ export function labrynthMiss(request, env) {
   if (!env || !env.LABRYNTH_MISS_AE || env.LABRYNTH_OFF) return;
   try {
     const url = new URL(request.url);
-    if (neverBait(url.pathname) || isDashboard(url.pathname)) return;
+    if (neverBait(url.pathname) || isDashboard(url.pathname) || isIgnored(env, request.headers.get("cf-connecting-ip"))) return;
     const client = clientOf(request);
     const rules = held.rules || emptyRules();
     recordMiss(env, request, client, clientFor(null, client.userAgent, rules, client.sig, client.stack));

@@ -7,7 +7,7 @@ import { applyAction, normalizeRules, emptyRules, cleanBait, cleanName, neverBai
 import { clientFor, signatures, isCrawler } from "../../src/labrynth/classify.js";
 import { labelSuggestions, baitSuggestions, waiting } from "../../src/labrynth/suggest.js";
 import { buildRequest, patternsFrom, readAnswer, costUsd, research } from "../../src/labrynth/research.js";
-import { literal } from "../../src/labrynth/store.js";
+import { literal, ignoredIps, isIgnored, withoutIgnored } from "../../src/labrynth/store.js";
 
 const get = (path, headers = {}) => new Request(`https://site.test${path}`, { headers });
 
@@ -193,4 +193,13 @@ test("a research run handles a pause, a refusal and an error without retrying in
   assert.equal((await research("k", "m", s, { fetch: async () => reply({ stop_reason: "refusal", stop_details: { category: "cyber" }, content: [] }) })).status, "declined");
   assert.equal((await research("k", "m", s, { fetch: async () => reply({ type: "error", error: { message: "workspace usage limit" } }, 400) })).status, "blocked");
   await assert.rejects(research("k", "m", s, { fetch: async () => reply({}, 529) }));
+});
+
+test("the owner's own addresses are left out, and nothing else gets into a query", () => {
+  const env = { LABRYNTH_IGNORE_IPS: "203.0.113.7, 2001:DB8::1  x' OR '1'='1 ,, 198.51.100.2') --" };
+  assert.deepEqual(ignoredIps(env), ["203.0.113.7", "2001:db8::1"]);
+  assert.equal(withoutIgnored(env), " AND index1 NOT IN ('203.0.113.7', '2001:db8::1')");
+  assert.ok(isIgnored(env, "2001:db8::1") && !isIgnored(env, "203.0.113.8") && !isIgnored(env, null));
+  assert.equal(withoutIgnored({}), "");
+  assert.equal(isIgnored({}, "203.0.113.7"), false);
 });
