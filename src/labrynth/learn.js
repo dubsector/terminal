@@ -199,6 +199,7 @@ async function act(env, ctx, form) {
 
 export async function learn(request, env, ctx) {
   const here = `${ctx.base}/learn`;
+  let failure = "";
   if (ctx.form) {
     let outcome;
     try {
@@ -207,8 +208,10 @@ export async function learn(request, env, ctx) {
       outcome = { error: `That did not work: ${String(err && err.message).slice(0, 200)}` };
     }
     // Back to the page with a plain GET, so a reload never repeats the action.
-    const query = outcome.error ? `?error=${encodeURIComponent(outcome.error.slice(0, 300))}` : `?done=${outcome.done}`;
-    return new Response(null, { status: 303, headers: { location: `${here}${query}`, "cache-control": "no-store" } });
+    // A failure changed nothing, so it is shown right here instead: the page
+    // never repeats a message taken from its own address.
+    if (!outcome.error) return new Response(null, { status: 303, headers: { location: `${here}?done=${outcome.done}`, "cache-control": "no-store" } });
+    failure = outcome.error;
   }
 
   const [rulesDoc, inboxDoc, pacingDoc, jobDoc] = await Promise.all([KEYS.rules, KEYS.inbox, KEYS.pacing, KEYS.job].map((key) => readDoc(env, key)));
@@ -219,9 +222,8 @@ export async function learn(request, env, ctx) {
   const bound = Boolean(env.LABRYNTH_KV);
 
   const done = ctx.url.searchParams.get("done");
-  const error = ctx.url.searchParams.get("error");
-  const flash = error
-    ? `<p class="flash bad">${esc(error.slice(0, 300))}</p>`
+  const flash = failure
+    ? `<p class="flash bad">${esc(failure.slice(0, 300))}</p>`
     : Object.hasOwn(MESSAGES, done || "")
       ? `<p class="flash">${esc(MESSAGES[done])}</p>`
       : "";
@@ -245,5 +247,5 @@ export async function learn(request, env, ctx) {
     taughtSection(ctx, rules) +
     jobSection(ctx, env, job, inbox, rules) +
     `</div>`;
-  return htmlResponse(page("Labrynth: learning", body, { css: CSS }), 200, [secure()]);
+  return htmlResponse(page("Labrynth: learning", body, { css: CSS }), failure ? 400 : 200, [secure()]);
 }

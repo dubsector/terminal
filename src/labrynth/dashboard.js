@@ -281,6 +281,8 @@ export async function dashboard(request, env) {
       const site = request.headers.get("sec-fetch-site");
       if (request.headers.get("origin") !== url.origin || (site && site !== "same-origin")) return htmlResponse(plain("That request did not come from this page."), 403);
       if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/x-www-form-urlencoded")) return htmlResponse(plain("Unsupported form."), 415);
+      // Refuse a large body by its declared size, before reading any of it.
+      if (!(Number(request.headers.get("content-length")) <= 8192)) return htmlResponse(plain("That form is too large."), 413);
       const body = await request.text();
       if (body.length > 8192) return htmlResponse(plain("That form is too large."), 413);
       form = new URLSearchParams(body);
