@@ -1,4 +1,4 @@
-// The activity page of the Labrynth dashboard: the queries, the graphs and the
+// The activity page of the Labyrinth dashboard: the queries, the graphs and the
 // sortable lists. dashboard.js owns the login and the page around it; this
 // file only needs a function that runs SQL and returns rows.
 //

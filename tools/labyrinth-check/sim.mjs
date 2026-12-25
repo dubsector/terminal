@@ -2,7 +2,7 @@
 // Each kind of bot behaves the way a real family of tools does: it waits so
 // long, follows links or not, gives up on a host or not. Nothing here knows how
 // the pacing works; a bot only sees how long each answer took.
-import { pace, learn, defaultPolicy, DEFAULTS } from "../../src/labrynth/pacing.js";
+import { pace, learn, defaultPolicy, DEFAULTS } from "../../src/labyrinth/pacing.js";
 
 export function random(seed) {
   let s = (seed >>> 0) || 1;

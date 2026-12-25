@@ -1,4 +1,4 @@
-// Sorts Labrynth probes by what they were after, what sent them, and how the
+// Sorts Labyrinth probes by what they were after, what sent them, and how the
 // IP behaved. Dependency-free. It runs when the dashboard is read, so changing
 // a rule here also relabels the probes already recorded, and when a probe
 // arrives, where the kind of bot decides how it is paced. These are readings of

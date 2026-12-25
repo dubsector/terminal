@@ -1,4 +1,4 @@
-// What the owner has taught Labrynth: names for bots it did not know, extra
+// What the owner has taught Labyrinth: names for bots it did not know, extra
 // bait, and what to stop suggesting. Pure logic, no platform APIs. The rules
 // are one small JSON document; this file keeps it well-formed whatever was
 // stored or submitted, and answers the two questions the trap asks on every
@@ -170,7 +170,7 @@ export function applyAction(current, action, now = 0) {
       if (a.match === "ua" && (!ua || ua.length < 4)) return fail("The user-agent text to match needs at least 4 characters.");
       if (a.match === "stack" && !stack) return fail("That suggestion is no longer available.");
       if (a.match !== "ua" && a.match !== "stack" && !sig) return fail("That suggestion is no longer available.");
-      if (rules.labels.length >= LIMITS.labels) return fail("There are already as many labels as Labrynth keeps. Remove one first.");
+      if (rules.labels.length >= LIMITS.labels) return fail("There are already as many labels as Labyrinth keeps. Remove one first.");
       const rule = a.match === "ua" ? { name, ua, at: now } : a.match === "stack" ? { name, stack, at: now } : { name, sig, at: now };
       const same = (l) => (rule.sig ? l.sig === rule.sig : rule.stack ? l.stack === rule.stack : l.ua === rule.ua);
       rules.labels = rules.labels.filter((l) => !same(l));
@@ -180,7 +180,7 @@ export function applyAction(current, action, now = 0) {
     case "bait": {
       const bait = cleanBait(a.path);
       if (!bait) return fail("That path can't be bait. It must start with /, have no spaces, and not be something browsers or search engines ask for on their own.");
-      if (rules.bait.length >= LIMITS.bait) return fail("There is already as much bait as Labrynth keeps. Remove some first.");
+      if (rules.bait.length >= LIMITS.bait) return fail("There is already as much bait as Labyrinth keeps. Remove some first.");
       rules.bait = rules.bait.filter((b) => !(b.path === bait.path && b.prefix === bait.prefix));
       rules.bait.unshift({ ...bait, target: TARGETS.includes(a.target) ? a.target : "Other", at: now });
       return { rules };
