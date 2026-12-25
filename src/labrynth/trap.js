@@ -11,7 +11,7 @@
 // Cloudflare Workers, Deno, Bun, or anywhere else with fetch. Bolt it onto a
 // site in one line, after your real routes and before your own 404:
 //
-//     import { labrynth } from "./labrynth.js";
+//     import { labrynth } from "./labrynth/trap.js";
 //     // ... inside your fetch handler:
 //     const trap = labrynth(request, { onHit });
 //     if (trap) return trap;
@@ -29,13 +29,22 @@
 //
 // Options (all optional):
 //   delayMs   how long to trickle each decoy over, in ms (default 7000)
+//   pace      function that picks the delay for this one request instead. It
+//             gets { kind: "door" | "file", steps, tool, path } - a door is a
+//             fake folder listing, steps is how many doors of the maze the
+//             request has already come through - and returns { delayMs } plus
+//             anything else it wants handed back in the hit record as
+//             hit.pace. If it throws or returns nothing usable, delayMs is used.
 //   maxDepth  how deep the fake directory tree goes before it dead-ends (12)
 //   patterns  array of extra RegExp (tested against the lowercased path) to
 //             treat as bait, on top of the built-in list
+//   isBait    function (pathname) => boolean, for bait that is not a pattern
+//             (a list kept somewhere, say); also on top of the built-in list
 //   disabled  true to turn Labrynth off and let every request fall through
 //   onHit     function called once per trapped request with a plain record:
-//             { path, kind, tool, ip, userAgent, at } - wire it to your logs,
-//             analytics, or a metrics store. Errors thrown here are swallowed.
+//             { path, kind, tool, ip, userAgent, at, site, steps, delayMs,
+//             pace } - wire it to your logs, analytics, or a metrics store.
+//             Errors thrown here are swallowed.
 //             Its second argument is a promise for how long the scanner stayed:
 //             { heldMs, completed }, settled when the decoy has been sent in
 //             full or the scanner hangs up. It never rejects. On a platform
@@ -110,7 +119,7 @@ export function toolFor(request, pathname) {
 // A request carrying a tool's own self-identifying header is trapped whatever
 // the path, not just on the bait list - the request has announced itself as a
 // scanner. Returns the tool name or null.
-function markedTool(request) {
+export function markedTool(request) {
   for (const f of FINGERPRINTS) {
     if (f.marker && f.header && request.headers.get(f.header)) return f.tool;
   }
@@ -192,16 +201,32 @@ function decoyGitConfig() {
   ].join("\n");
 }
 
+// The folders of the maze, in the order a walk through it meets them: the
+// folder offered at a given depth is always the same one.
+const MAZE_DIRS = ["app", "config", "backup", "storage", "private", "secrets", "db", "old", "data", "admin", "logs", "tmp"];
+
+// How many doors of the maze this path has already come through: the run of
+// folders at its end that are the ones the maze itself would have offered
+// there. Read from the path alone, so nothing has to be remembered about a
+// scanner between its requests. A leaf file counts as its folder.
+export function mazeSteps(pathname) {
+  const segments = pathname.split("/").filter(Boolean);
+  let end = segments.length;
+  if (end && looksLikeFile(pathname)) end--;
+  let steps = 0;
+  for (let i = end - 1; i >= 0 && segments[i] === MAZE_DIRS[i % MAZE_DIRS.length]; i--) steps++;
+  return steps;
+}
+
 // An Apache-style directory index. It always offers exactly one folder to go
 // deeper into (so a crawler walks a line, not an exploding tree) plus a few
 // leaf files that are themselves bait. The deeper folder's name is derived from
 // the current depth, so each level looks a little different.
 function decoyIndex(pathname, depth, maxDepth) {
-  const dirs = ["app", "config", "backup", "storage", "private", "secrets", "db", "old", "data", "admin", "logs", "tmp"];
   const base = pathname.endsWith("/") ? pathname : pathname + "/";
   const rows = [`<a href="../">../</a>`];
   if (depth < maxDepth) {
-    const next = dirs[depth % dirs.length];
+    const next = MAZE_DIRS[depth % MAZE_DIRS.length];
     rows.push(`<a href="${base}${next}/">${next}/</a>`);
   }
   for (const f of [".env", "config.php", "backup.sql", "credentials.json", "id_rsa"]) {
@@ -281,13 +306,20 @@ function timeStay(signal, totalMs) {
   return stay;
 }
 
+// How many pieces to send a decoy in. A scanner whose timeout restarts whenever
+// bytes arrive stays for as long as they keep coming, so a long delay needs
+// more pieces, not longer gaps: aim for one every two seconds or so.
+const pieces = (delayMs) => Math.max(16, Math.min(64, Math.ceil(delayMs / 2000)));
+
 export function labrynth(request, options = {}) {
-  const { delayMs = DEFAULTS.delayMs, maxDepth = DEFAULTS.maxDepth, patterns = [], disabled = false, onHit } = options;
+  const { maxDepth = DEFAULTS.maxDepth, patterns = [], disabled = false, onHit, pace } = options;
+  const flatDelay = Number(options.delayMs) > 0 ? Number(options.delayMs) : DEFAULTS.delayMs;
   if (disabled || request.method !== "GET") return null;
 
   const url = new URL(request.url);
   const pathname = url.pathname;
-  if (!isBait(pathname, patterns) && !markedTool(request)) return null;
+  const more = typeof options.isBait === "function" && options.isBait(pathname);
+  if (!isBait(pathname, patterns) && !more && !markedTool(request)) return null;
 
   const lower = pathname.toLowerCase();
   let body;
@@ -321,6 +353,22 @@ export function labrynth(request, options = {}) {
     contentType = "text/html; charset=utf-8";
   }
 
+  const tool = toolFor(request, pathname);
+  const steps = mazeSteps(pathname);
+  let delayMs = flatDelay;
+  let paced = null;
+  if (typeof pace === "function") {
+    try {
+      const chosen = pace({ kind: kind === "index" ? "door" : "file", steps, tool, path: pathname });
+      if (chosen && Number(chosen.delayMs) > 0) {
+        delayMs = Number(chosen.delayMs);
+        paced = chosen;
+      }
+    } catch {
+      // A broken pacer must not stop the trap; the flat delay stands.
+    }
+  }
+
   const stay = timeStay(request.signal, delayMs);
   if (typeof onHit === "function") {
     try {
@@ -328,10 +376,14 @@ export function labrynth(request, options = {}) {
         {
           path: pathname,
           kind,
-          tool: toolFor(request, pathname),
+          tool,
           ip: request.headers.get("cf-connecting-ip") || null,
           userAgent: request.headers.get("user-agent") || null,
           at: new Date().toISOString(),
+          site: url.hostname,
+          steps,
+          delayMs,
+          pace: paced,
         },
         stay.done
       );
@@ -340,7 +392,7 @@ export function labrynth(request, options = {}) {
     }
   }
 
-  return new Response(trickle(chunk(body, 16), delayMs, stay), {
+  return new Response(trickle(chunk(body, pieces(delayMs)), delayMs, stay), {
     status: 200,
     headers: {
       "content-type": contentType,

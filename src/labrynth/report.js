@@ -1,21 +1,13 @@
-// What the Labrynth dashboard shows once you are signed in: the queries, the
-// two graphs and the sortable lists. dashboard.js owns the login and the page
-// around it; this file only needs a function that runs SQL and returns rows.
+// The activity page of the Labrynth dashboard: the queries, the graphs and the
+// sortable lists. dashboard.js owns the login and the page around it; this
+// file only needs a function that runs SQL and returns rows.
 //
 // Everything here except the numbers was chosen by whoever was scanning (paths,
 // user agents) or comes from a registry (network names), so every value goes
 // through esc() on its way into the page.
-import { providerFor } from "./labrynth-providers.js";
-import { targetFor, clientFor, behaviorFor } from "./labrynth-classify.js";
-
-// Most values need no escaping, and this runs for every cell on the page, so
-// look before replacing.
-const UNSAFE = /[&<>"]/;
-export function esc(value) {
-  const s = String(value);
-  if (!UNSAFE.test(s)) return s;
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
+import { esc } from "./shell.js";
+import { providerFor } from "./providers.js";
+import { targetFor, clientFor, behaviorFor } from "./classify.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -32,7 +24,7 @@ const SOURCE_LIMIT = 100;
 // Rows fetched for a breakdown that is worked out here rather than in SQL.
 const FOLD_LIMIT = 500;
 
-// What each decoy is, by the kind labrynth.js gives it.
+// What each decoy is, by the kind the trap gives it.
 const TRAPS = { env: "Fake secrets file", git: "Fake git repo", json: "Fake JSON credentials", index: "Fake folder maze" };
 const trapName = (kind) => (Object.hasOwn(TRAPS, kind) ? TRAPS[kind] : kind || "(none)");
 
@@ -54,8 +46,13 @@ const utc = (t) => new Date(t * 1000).toISOString().slice(0, 16).replace("T", " 
 // Shown in UTC, then switched to the reader's own time zone by the script.
 const when = (t, style) => `<time data-t="${Number(t)}"${style ? ` data-style="${style}"` : ""}>${utc(t)}</time>`;
 
-function queries(dataset, range) {
-  const from = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY`;
+// A site name that is safe to put in a query and in a link: a plain host name.
+const SITE = /^[a-z0-9][a-z0-9.-]{0,99}$/;
+
+function queries(dataset, range, site) {
+  const recent = `FROM ${dataset} WHERE timestamp > NOW() - INTERVAL '${range.days}' DAY`;
+  // blob9 is the site the probe hit. Rows from before sites were recorded have none.
+  const from = site ? `${recent} AND blob9 = '${site}'` : recent;
   // Analytics Engine samples under load; _sample_interval is how many real
   // probes a stored row stands for. double2 is how long the scanner was held, in
   // ms (0 on rows stored before that was measured); double3 is 1 if it stayed
@@ -65,23 +62,25 @@ function queries(dataset, range) {
   return {
     totals:
       `SELECT ${n}, ${ms}, count(DISTINCT index1) AS ips, SUM(double3 * _sample_interval) AS stayed, ` +
-      `sumIf(_sample_interval, double2 > 0) AS timed ${from}`,
-    time:
-      `SELECT toUnixTimestamp(timestamp) - toUnixTimestamp(timestamp) % ${range.bucket} AS t, ` +
-      `${n} ${from} GROUP BY t ORDER BY t`,
+      `sumIf(_sample_interval, double2 > 0) AS timed ${from} LIMIT 1`,
+    sites: `SELECT blob9 AS k, ${n} ${recent} GROUP BY k ORDER BY n DESC LIMIT 30`,
+    time: `SELECT intDiv(toUInt32(timestamp), ${range.bucket}) * ${range.bucket} AS t, ${n} ${from} GROUP BY t ORDER BY t LIMIT 1000`,
     networks: `SELECT blob5 AS asn, blob6 AS org, ${n}, ${ms} ${from} GROUP BY asn, org ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     countries: `SELECT blob7 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT 300`,
     paths: `SELECT blob1 AS k, ${n} ${from} GROUP BY k ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     traps: `SELECT blob2 AS k, ${ms} ${from} GROUP BY k ORDER BY ms DESC LIMIT 12`,
-    clients: `SELECT blob3 AS tool, blob4 AS ua, ${n} ${from} GROUP BY tool, ua ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    clients:
+      `SELECT blob3 AS tool, blob4 AS ua, blob12 AS sig, blob13 AS stack, ${n} ${from} ` +
+      `GROUP BY tool, ua, sig, stack ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+    // One row per IP, as long as the IP stays on one network.
     sources:
-      `SELECT index1 AS ip, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
-      `MIN(toUnixTimestamp(timestamp)) AS first, MAX(toUnixTimestamp(timestamp)) AS last, ` +
-      `argMax(blob5, timestamp) AS asn, argMax(blob6, timestamp) AS org, argMax(blob7, timestamp) AS country ` +
-      `${from} GROUP BY ip ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
+      `SELECT index1 AS ip, blob5 AS asn, blob6 AS org, blob7 AS country, ${n}, ${ms}, count(DISTINCT blob1) AS paths, ` +
+      `min(toUnixTimestamp(timestamp)) AS first, max(toUnixTimestamp(timestamp)) AS last ` +
+      `${from} GROUP BY ip, asn, org, country ORDER BY n DESC LIMIT ${FOLD_LIMIT}`,
     recent:
       `SELECT toUnixTimestamp(timestamp) AS t, index1 AS ip, blob1 AS path, blob2 AS kind, blob3 AS tool, ` +
-      `blob4 AS ua, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, double2 AS ms ` +
+      `blob4 AS ua, blob5 AS asn, blob6 AS org, blob7 AS country, blob8 AS city, double2 AS ms, ` +
+      `blob9 AS site, blob11 AS pace, blob12 AS sig, blob13 AS stack, double4 AS planned ` +
       `${from} ORDER BY t DESC LIMIT ${RECENT_LIMIT}`,
   };
 }
@@ -231,11 +230,23 @@ function networkCells(r) {
   return [cell(p ? p.name : ""), cell([asn, text(r.org)].filter(Boolean).join(" "))];
 }
 
-const recentTable = (rows) =>
+// How a probe was paced, in the words the learning page uses.
+const DOOR_WAYS = { steady: "steady doors", under: "doors just under their patience", quick: "quick first doors", long: "long doors" };
+const FILE_WAYS = { steady: "steady files", under: "files just under their patience", long: "long files" };
+function paceCell(r) {
+  const planned = Number(r.planned);
+  if (!planned) return { html: "", sort: "" };
+  const [door, file] = text(r.pace).split(":");
+  const how = Object.hasOwn(DOOR_WAYS, door) && Object.hasOwn(FILE_WAYS, file) ? `${DOOR_WAYS[door]}, ${FILE_WAYS[file]}` : "the flat delay";
+  return { html: `<span title="${esc(how)}">${duration(planned)}</span>`, sort: planned };
+}
+
+const recentTable = (rows, rules, manySites) =>
   table(
     "recent",
     [
       { name: "Time", desc: true, sorted: true },
+      ...(manySites ? [{ name: "Site" }] : []),
       { name: "IP" },
       { name: "Provider" },
       { name: "Network" },
@@ -244,12 +255,14 @@ const recentTable = (rows) =>
       { name: "Path", wide: true },
       { name: "After" },
       { name: "Trap" },
+      { name: "Delay", num: true },
       { name: "Held for", num: true },
       { name: "Tool" },
       { name: "User agent", wide: true },
     ],
     rows.map((r) => [
       timeCell(r.t),
+      ...(manySites ? [cell(r.site)] : []),
       cell(r.ip),
       ...networkCells(r),
       cell(r.country),
@@ -257,8 +270,9 @@ const recentTable = (rows) =>
       cell(r.path),
       cell(targetFor(r.path)),
       cell(trapName(text(r.kind))),
+      paceCell(r),
       heldCell(r.ms),
-      cell(clientFor(r.tool, r.ua)),
+      cell(clientFor(r.tool, r.ua, rules, text(r.sig), text(r.stack))),
       cell(r.ua),
     ])
   );
@@ -293,13 +307,15 @@ const sourceTable = (rows) =>
 
 // ---- the report ----------------------------------------------------------
 
-// run(sql) resolves to an array of rows. Returns the HTML for the page body.
-export async function report(run, { dataset, base, range: wanted }) {
+// run(sql) resolves to an array of rows. rules are the owner's learned names
+// (optional). Returns the HTML for the page body.
+export async function report(run, { dataset, base, range: wanted, site: wantedSite, rules }) {
   const key = Object.hasOwn(RANGES, wanted || "") ? wanted : DEFAULT_RANGE;
   const range = RANGES[key];
+  const site = SITE.test(wantedSite || "") ? wantedSite : "";
   const results = {};
   await Promise.all(
-    Object.entries(queries(dataset, range)).map(async ([name, sql]) => {
+    Object.entries(queries(dataset, range, site)).map(async ([name, sql]) => {
       try {
         results[name] = { rows: await run(sql) };
       } catch (err) {
@@ -314,9 +330,21 @@ export async function report(run, { dataset, base, range: wanted }) {
   const tile = (label, result, value, detail, cls = "") =>
     `<div class="card ${cls}"><h2>${label}</h2><div class="big">${result.error ? "?" : value}</div>${note(detail)}</div>`;
   const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "n/a");
+  const link = (rangeKey, siteName) => `${base}?range=${rangeKey}${siteName ? `&amp;site=${encodeURIComponent(siteName)}` : ""}`;
   const nav = Object.entries(RANGES)
-    .map(([k, r]) => (k === key ? `<b aria-current="page">${r.label}</b>` : `<a href="${base}?range=${k}">${r.label}</a>`))
+    .map(([k, r]) => (k === key ? `<b aria-current="page">${r.label}</b>` : `<a href="${link(k, site)}">${r.label}</a>`))
     .join("");
+  // Offer the site filter once more than one site has reported in.
+  const sites = results.sites.rows.map((r) => text(r.k)).filter((name) => SITE.test(name));
+  if (site && !sites.includes(site)) sites.push(site);
+  const manySites = sites.length > 1;
+  const siteNav = manySites
+    ? `<nav class="ranges" aria-label="Site">` +
+      [["", "All sites"], ...sites.map((name) => [name, name])]
+        .map(([name, label]) => (name === site ? `<b aria-current="page">${esc(label)}</b>` : `<a href="${link(key, name)}">${esc(label)}</a>`))
+        .join("") +
+      `</nav>`
+    : "";
   const countries = results.countries.rows.filter((r) => text(r.k));
   const untimed = count("n") - count("timed");
   const heldDetail = count("timed")
@@ -325,6 +353,7 @@ export async function report(run, { dataset, base, range: wanted }) {
   const ofBusiest = (rows, what) => (rows.length >= FOLD_LIMIT ? ` Covers the ${fmt(FOLD_LIMIT)} busiest ${what}.` : "");
 
   return (
+    siteNav +
     `<nav class="ranges" aria-label="Time range">${nav}</nav>` +
     `<div class="grid tiles">` +
     tile(
@@ -358,8 +387,8 @@ export async function report(run, { dataset, base, range: wanted }) {
       "Tools",
       guarded(results.clients, (rows) =>
         rows.length
-          ? bars(fold(rows, (r) => clientFor(r.tool, r.ua)).slice(0, 12)) +
-            note(`Mostly by user agent, which a bot can fake.${ofBusiest(rows, "user agents")}`)
+          ? bars(fold(rows, (r) => clientFor(r.tool, r.ua, rules, text(r.sig), text(r.stack))).slice(0, 12)) +
+            note(`By fingerprint, by the names you have approved, then by user agent, which a bot can fake.${ofBusiest(rows, "clients")}`)
           : empty
       )
     ) +
@@ -374,7 +403,7 @@ export async function report(run, { dataset, base, range: wanted }) {
     ) +
     card("Countries", guarded(results.countries, () => bars(topRows(countries.slice(0, 12))) || empty)) +
     card("Top paths", guarded(results.paths, (rows) => bars(topRows(rows.slice(0, 12))) || empty)) +
-    card(`Latest probes (up to ${RECENT_LIMIT})`, guarded(results.recent, recentTable), "full") +
+    card(`Latest probes (up to ${RECENT_LIMIT})`, guarded(results.recent, (rows) => recentTable(rows, rules, manySites && !site)), "full") +
     card(`Busiest IPs (up to ${SOURCE_LIMIT})`, guarded(results.sources, (rows) => sourceTable(rows.slice(0, SOURCE_LIMIT))), "full") +
     `</div><div id="tip" hidden></div>`
   );
@@ -382,9 +411,8 @@ export async function report(run, { dataset, base, range: wanted }) {
 
 export const REPORT_CSS =
   `.ranges{display:flex;flex-wrap:wrap;gap:1rem;margin:0 0 1.25rem}.ranges b{color:#e6edf3}` +
-  `.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}` +
-  `.tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:1.25rem}.full{grid-column:1/-1}` +
-  `.card{min-width:0}.hero{grid-column:span 2}.hero .big{font-size:3rem;line-height:1.1;white-space:nowrap}.note{color:#8b949e;margin:.75rem 0 0}` +
+  `.tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:1.25rem}` +
+  `.hero{grid-column:span 2}.hero .big{font-size:3rem;line-height:1.1;white-space:nowrap}` +
   `.plot{display:flex;gap:.6rem;height:180px}.ticks{display:flex;flex-direction:column;justify-content:space-between;` +
   `text-align:right;color:#8b949e;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}` +
   `.cols{flex:1;min-width:0;display:flex;border-bottom:1px solid #30363d;` +
