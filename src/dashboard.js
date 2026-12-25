@@ -3,13 +3,16 @@
 // any site).
 //
 // Two jobs:
-//   recordHit(env, hit) - write one trapped request into a Workers Analytics
-//     Engine dataset. Called from the worker's onHit. A no-op if no dataset is
-//     bound, so local dev and un-configured deploys just skip it.
-//   dashboard(request, env) - serve the private /labrynth pages: an OpenID
+//   recordHit(env, hit, cf) - write one trapped request into a Workers
+//     Analytics Engine dataset. Called from the worker's onHit, once
+//     the scanner has left. cf is
+//     Cloudflare's request.cf, which names the network and country the request
+//     came from. A no-op if no dataset is bound, so local dev and un-configured
+//     deploys just skip it.
+//   dashboard(request, env) - serve the private /lab pages: an OpenID
 //     Connect login against a Pocket ID instance (right in the Worker, no
-//     Cloudflare Access in front), then a page that queries the dataset and
-//     charts the scanner activity. Returns a Response for a /labrynth* path, or
+//     Cloudflare Access in front), then the report from labrynth-report.js.
+//     Returns a Response for a /lab* path, or
 //     null so the caller can carry on.
 //
 // The login is a standard OIDC authorization-code flow with PKCE:
@@ -38,6 +41,8 @@
 //   CF_ACCOUNT_ID         account id, for the SQL API
 //   LABRYNTH_AE_TOKEN     API token (Account Analytics: Read)  (Worker secret)
 
+import { esc, report, REPORT_CSS, REPORT_JS } from "./labrynth-report.js";
+
 const DATASET = "labrynth";
 const BASE = "/lab";
 const SESSION_TTL = 8 * 3600; // seconds
@@ -45,7 +50,9 @@ const LOGIN_TTL = 600; // seconds the login round-trip cookie lives
 
 // ---- writing -------------------------------------------------------------
 
-export function recordHit(env, hit) {
+// Stored rows are read back by position (blob1, double1, ...), so only ever
+// add to the end of these lists. Rows from before a field was added lack it.
+export function recordHit(env, hit, cf) {
   if (!env || !env.LABRYNTH_AE) return;
   try {
     env.LABRYNTH_AE.writeDataPoint({
@@ -54,8 +61,13 @@ export function recordHit(env, hit) {
         hit.kind || "",
         hit.tool || "",
         (hit.userAgent || "").slice(0, 400),
+        String((cf && cf.asn) || ""),
+        ((cf && cf.asOrganization) || "").slice(0, 120),
+        (cf && cf.country) || "",
+        ((cf && cf.city) || "").slice(0, 80),
       ],
-      doubles: [1],
+      // heldMs is at least 1 when measured, so 0 means "not timed".
+      doubles: [1, hit.heldMs === undefined ? 0 : Math.max(1, Math.round(hit.heldMs)), hit.completed ? 1 : 0],
       indexes: [(hit.ip || "unknown").slice(0, 96)],
     });
   } catch {
@@ -173,16 +185,15 @@ async function query(env, sql) {
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
     method: "POST",
     headers: { authorization: `Bearer ${env.LABRYNTH_AE_TOKEN}`, "content-type": "text/plain" },
-    body: sql,
+    // Said outright: the documentation disagrees with itself about what comes
+    // back when the format is left out.
+    body: `${sql} FORMAT JSON`,
   });
   if (!res.ok) throw new Error(`SQL ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return (await res.json()).data || [];
 }
 
 // ---- rendering -----------------------------------------------------------
-
-const esc = (s) =>
-  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // The Labrynth mark: a pixel minotaur on a 16x16 grid, as filled column ranges
 // per row (row 0 at the top). Rendered to 32-unit cells on a 512 viewBox.
@@ -203,7 +214,7 @@ const FAVICON =
       `<g transform="translate(64 64) scale(.75)" fill="#33f533" shape-rendering="crispEdges">${MINOTAUR_RECTS}</g></svg>`
   );
 
-function page(title, bodyHtml) {
+function page(title, bodyHtml, scriptNonce) {
   return (
     `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
@@ -212,30 +223,17 @@ function page(title, bodyHtml) {
     `:root{color-scheme:dark}body{margin:0;padding:2rem;background:#0b0e14;color:#c9d1d9;` +
     `font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
     `h1{font-size:1.2rem;margin:0 0 .25rem}.logo{width:1.35em;height:1.35em;vertical-align:-.28em;margin-right:.45em}` +
-    `.sub{color:#768390;margin:0 0 1.5rem}` +
-    `a{color:#58a6ff}.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}` +
+    `.sub{color:#8b949e;margin:0 0 1.5rem}a{color:#58a6ff}` +
     `.card{background:#12161f;border:1px solid #1f2430;border-radius:8px;padding:1rem}` +
-    `.card h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:#768390;margin:0 0 .75rem}` +
+    `.card h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:#8b949e;margin:0 0 .75rem}` +
     `.big{font-size:2rem;color:#e6edf3}.row{display:flex;align-items:center;gap:.5rem;margin:.3rem 0}` +
     `.row .lbl{flex:0 0 42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
-    `.bar{flex:1;background:#1f2430;border-radius:3px;height:14px;overflow:hidden}` +
-    `.bar>span{display:block;height:100%;background:#3b82f6}.row .n{flex:0 0 auto;color:#768390}` +
-    `.tag{color:#f0883e}.empty{color:#768390;font-style:italic}</style></head><body>` +
+    `.bar{flex:1;height:14px}.bar>span{display:block;height:100%;background:#3987e5;border-radius:0 4px 4px 0}` +
+    `.row .n{flex:0 0 auto;color:#8b949e}.empty{color:#8b949e;font-style:italic}${REPORT_CSS}</style></head><body>` +
     bodyHtml +
+    (scriptNonce ? `<script nonce="${scriptNonce}">${REPORT_JS}</script>` : "") +
     `</body></html>\n`
   );
-}
-function bars(rows, { tag } = {}) {
-  if (!rows.length) return `<p class="empty">No activity yet.</p>`;
-  const max = Math.max(...rows.map((r) => r.n)) || 1;
-  return rows
-    .map(
-      (r) =>
-        `<div class="row"><span class="lbl${tag ? " tag" : ""}">${esc(r.label || "—")}</span>` +
-        `<span class="bar"><span style="width:${Math.max(2, Math.round((r.n / max) * 100))}%"></span></span>` +
-        `<span class="n">${r.n}</span></div>`
-    )
-    .join("");
 }
 function htmlResponse(html, status = 200, extraHeaders) {
   const headers = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
@@ -362,29 +360,16 @@ export async function dashboard(request, env) {
     );
   }
 
-  const num = (rows, col) => (rows[0] && Number(rows[0][col])) || 0;
-  try {
-    const [d1, d7, paths, kinds, tools, ips] = await Promise.all([
-      query(env, `SELECT SUM(_sample_interval) AS n FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '1' DAY`),
-      query(env, `SELECT SUM(_sample_interval) AS n FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '7' DAY`),
-      query(env, `SELECT blob1 AS k, SUM(_sample_interval) AS n FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY k ORDER BY n DESC LIMIT 12`),
-      query(env, `SELECT blob2 AS k, SUM(_sample_interval) AS n FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY k ORDER BY n DESC`),
-      query(env, `SELECT blob3 AS k, SUM(_sample_interval) AS n FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY k ORDER BY n DESC`),
-      query(env, `SELECT index1 AS k, SUM(_sample_interval) AS n FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY k ORDER BY n DESC LIMIT 12`),
-    ]);
-    const toRows = (r) => r.map((x) => ({ label: x.k === "" ? "(none)" : x.k, n: Number(x.n) }));
-    const body =
-      `<h1>${LOGO}Labrynth</h1><p class="sub">Scanner activity · signed in as ${esc(session.email)} · <a href="${BASE}/logout">sign out</a></p>` +
-      `<div class="grid">` +
-      `<div class="card"><h2>Probes · last 24h</h2><div class="big">${num(d1, "n")}</div></div>` +
-      `<div class="card"><h2>Probes · last 7 days</h2><div class="big">${num(d7, "n")}</div></div>` +
-      `<div class="card"><h2>Top paths (7d)</h2>${bars(toRows(paths))}</div>` +
-      `<div class="card"><h2>By decoy type (7d)</h2>${bars(toRows(kinds))}</div>` +
-      `<div class="card"><h2>By tool (7d)</h2>${bars(toRows(tools), { tag: true })}</div>` +
-      `<div class="card"><h2>Top source IPs (7d)</h2>${bars(toRows(ips))}</div>` +
-      `</div>`;
-    return htmlResponse(page("Labrynth", body));
-  } catch (err) {
-    return htmlResponse(page("Labrynth", `<h1>${LOGO}Labrynth</h1><p class="sub">Signed in as ${esc(session.email)}. Query failed: ${esc(err.message)}</p>`), 502);
-  }
+  const body =
+    `<h1>${LOGO}Labrynth</h1><p class="sub">Scanner activity · signed in as ${esc(session.email)} · <a href="${BASE}/logout">sign out</a></p>` +
+    (await report((sql) => query(env, sql), { dataset: DATASET, base: BASE, range: url.searchParams.get("range") }));
+  // The page is full of text scanners chose. It is all escaped; this header is
+  // the second lock, so that only our own script could run even if it weren't.
+  const nonce = randB64url(16);
+  return htmlResponse(page("Labrynth", body, nonce), 200, [
+    [
+      "content-security-policy",
+      `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    ],
+  ]);
 }

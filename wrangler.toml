@@ -1,5 +1,8 @@
 name = "terminal"
 compatibility_date = "2026-07-01"
+# Tells the Worker when a client hangs up, so the Labrynth can time how long a
+# scanner really stayed. On by default from compatibility date 2026-11-17.
+compatibility_flags = ["enable_request_signal"]
 main = "src/worker.js"
 
 [assets]

@@ -45,7 +45,7 @@ async function proxyToMatomo(request, env, upstreamPath) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/whoami") {
@@ -74,8 +74,8 @@ export default {
       return proxyToMatomo(request, env, "/matomo.php");
     }
 
-    // The private metrics dashboard (/labrynth), gated by Cloudflare Access.
-    // Fail-closed: it serves nothing until Access is configured. See dashboard.js.
+    // The private metrics dashboard (/lab), gated by a Pocket ID login.
+    // Fail-closed: it serves nothing until the login is configured. See dashboard.js.
     const panel = await dashboard(request, env);
     if (panel) return panel;
 
@@ -89,9 +89,10 @@ export default {
     const trap = labrynth(request, {
       disabled: Boolean(env.LABRYNTH_OFF),
       delayMs: Number(env.LABRYNTH_DELAY_MS) || undefined,
-      onHit: (hit) => {
+      onHit: (hit, stay) => {
         console.log("labrynth", JSON.stringify(hit));
-        recordHit(env, hit);
+        // Stored once the scanner has left, so the row says how long it stayed.
+        ctx.waitUntil(stay.then((how) => recordHit(env, { ...hit, ...how }, request.cf)));
       },
     });
     if (trap) return trap;

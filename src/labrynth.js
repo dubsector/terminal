@@ -36,6 +36,13 @@
 //   onHit     function called once per trapped request with a plain record:
 //             { path, kind, tool, ip, userAgent, at } - wire it to your logs,
 //             analytics, or a metrics store. Errors thrown here are swallowed.
+//             Its second argument is a promise for how long the scanner stayed:
+//             { heldMs, completed }, settled when the decoy has been sent in
+//             full or the scanner hangs up. It never rejects. On a platform
+//             that stops work once the response ends (Cloudflare Workers),
+//             hand it to waitUntil. Noticing a hang-up early relies on
+//             request.signal, which on Workers needs a compatibility date of
+//             2026-11-17 or the enable_request_signal flag.
 
 export const DEFAULTS = { delayMs: 7000, maxDepth: 12 };
 
@@ -221,25 +228,57 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Emit the pieces spread evenly across totalMs. Each sleep is wall-clock only,
 // so a held-open connection costs no CPU budget. If the client gives up and
 // disconnects, the next enqueue throws and the stream just ends.
-function trickle(parts, totalMs) {
+function trickle(parts, totalMs, stay) {
   const enc = new TextEncoder();
   const gap = Math.floor(totalMs / (parts.length + 1));
+  const pause = async () => {
+    await sleep(gap);
+    stay.waited += gap;
+  };
   let i = 0;
   return new ReadableStream({
     async pull(controller) {
-      if (i === 0) await sleep(gap);
+      if (i === 0) await pause();
       if (i >= parts.length) {
+        stay.end(true);
         controller.close();
         return;
       }
       try {
         controller.enqueue(enc.encode(parts[i++]));
-        await sleep(gap);
+        await pause();
       } catch {
+        stay.end(false);
         controller.close();
       }
     },
+    cancel() {
+      stay.end(false);
+    },
   });
+}
+
+// Times one scanner's stay, from the request arriving to the decoy finishing or
+// the scanner hanging up, whichever comes first.
+function timeStay(signal, totalMs) {
+  const start = Date.now();
+  const stay = { waited: 0 };
+  stay.done = new Promise((resolve) => {
+    // If a hang-up is never reported, settle anyway on the pauses that are known
+    // to have run, so the hit is still counted and its time is not overstated.
+    const backstop = setTimeout(() => resolve({ heldMs: stay.waited, completed: false }), totalMs + 5000);
+    stay.end = (completed) => {
+      clearTimeout(backstop);
+      // Some runtimes freeze the clock between I/O events; the pauses that have
+      // run are a floor under whatever it reads.
+      resolve({ heldMs: Math.max(Date.now() - start, stay.waited), completed });
+    };
+  });
+  if (signal) {
+    if (signal.aborted) stay.end(false);
+    else signal.addEventListener("abort", () => stay.end(false), { once: true });
+  }
+  return stay;
 }
 
 export function labrynth(request, options = {}) {
@@ -282,22 +321,26 @@ export function labrynth(request, options = {}) {
     contentType = "text/html; charset=utf-8";
   }
 
+  const stay = timeStay(request.signal, delayMs);
   if (typeof onHit === "function") {
     try {
-      onHit({
-        path: pathname,
-        kind,
-        tool: toolFor(request, pathname),
-        ip: request.headers.get("cf-connecting-ip") || null,
-        userAgent: request.headers.get("user-agent") || null,
-        at: new Date().toISOString(),
-      });
+      onHit(
+        {
+          path: pathname,
+          kind,
+          tool: toolFor(request, pathname),
+          ip: request.headers.get("cf-connecting-ip") || null,
+          userAgent: request.headers.get("user-agent") || null,
+          at: new Date().toISOString(),
+        },
+        stay.done
+      );
     } catch {
       // A broken hook must never take the response down with it.
     }
   }
 
-  return new Response(trickle(chunk(body, 16), delayMs), {
+  return new Response(trickle(chunk(body, 16), delayMs, stay), {
     status: 200,
     headers: {
       "content-type": contentType,
