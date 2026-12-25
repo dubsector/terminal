@@ -9,10 +9,29 @@ main = "src/worker.js"
 directory = "./dist"
 binding = "ASSETS"
 
-# Scanner hits land here for the Labrynth dashboard (src/dashboard.js). The
-# dataset is created on the first write; nothing else is needed to deploy. The
-# dashboard itself also needs CF_ACCOUNT_ID + ACCESS_TEAM_DOMAIN + ACCESS_AUD
-# vars and a LABRYNTH_AE_TOKEN secret - see the README.
+# Labrynth (src/labrynth/). Probes that were trapped land in the first dataset
+# and requests that found nothing in the second; both are created on the first
+# write. The KV namespace holds what Labrynth has learned: the names and bait
+# the owner approved, the pacing mix, and the suggestions waiting. The private
+# dashboard also needs a few vars and secrets - see the README.
 [[analytics_engine_datasets]]
 binding = "LABRYNTH_AE"
 dataset = "labrynth"
+
+[[analytics_engine_datasets]]
+binding = "LABRYNTH_MISS_AE"
+dataset = "labrynth_misses"
+
+[[kv_namespaces]]
+binding = "LABRYNTH_KV"
+id = "40db9e9447534071b9f62d620532771e"
+
+# Labrynth's daily learning job. It is cut into small steps and each run does
+# one, so the trigger is hourly: the free plan allows 10 ms of CPU a run.
+[triggers]
+crons = ["17 * * * *"]
+
+# Keeps a week of logs with the CPU time of every run, to check that Labrynth
+# stays inside the free plan.
+[observability]
+enabled = true

@@ -3,8 +3,7 @@
 // isn't a third-party request (no adblock/tracker-list hit), the self-hosted
 // Matomo hostname stays private, and the visitor's real IP still reaches
 // Matomo via X-Visitor-IP.
-import { labrynth } from "./labrynth.js";
-import { dashboard, recordHit } from "./dashboard.js";
+import { labrynthFetch, labrynthMiss, labrynthScheduled } from "./labrynth/index.js";
 
 const MATOMO_SCRIPT_PATH = "/mtm/mtm.js";
 const MATOMO_TRACK_PATH = "/mtm/mtm.php";
@@ -74,29 +73,24 @@ export default {
       return proxyToMatomo(request, env, "/matomo.php");
     }
 
-    // The private metrics dashboard (/lab), gated by a Pocket ID login.
-    // Fail-closed: it serves nothing until the login is configured. See dashboard.js.
-    const panel = await dashboard(request, env);
-    if (panel) return panel;
+    // Labrynth: the private dashboard at /lab, and the trap. Scanners probing
+    // for files that were never here (/.env, /wp-login.php, dropped backups)
+    // reach this point because no real asset matched. Instead of a clean 404
+    // that sends them straight to the next target, they get a slow trickle of
+    // inert decoys. Everything a real visitor or a search crawler asks for is
+    // a real asset, already served before this Worker runs, so none of this
+    // touches them. See src/labrynth/. LABRYNTH_OFF disables the trap.
+    const trapped = await labrynthFetch(request, env, ctx);
+    if (trapped) return trapped;
 
-    // Scanners probing for files that were never here (/.env, /wp-login.php,
-    // dropped backups) reach this point - no real asset matched. Instead of a
-    // clean 404 that sends them straight to the next target, send them into
-    // the Labrynth: a slow trickle of inert decoys, on our own server only.
-    // Everything a real visitor or a search crawler asks for is a real asset,
-    // already served above, so none of this touches them. See src/labrynth.js.
-    // LABRYNTH_OFF disables it; LABRYNTH_DELAY_MS tunes the trickle length.
-    const trap = labrynth(request, {
-      disabled: Boolean(env.LABRYNTH_OFF),
-      delayMs: Number(env.LABRYNTH_DELAY_MS) || undefined,
-      onHit: (hit, stay) => {
-        console.log("labrynth", JSON.stringify(hit));
-        // Stored once the scanner has left, so the row says how long it stayed.
-        ctx.waitUntil(stay.then((how) => recordHit(env, { ...hit, ...how }, request.cf)));
-      },
-    });
-    if (trap) return trap;
+    const response = await env.ASSETS.fetch(request);
+    // What nothing answered is noted: it is how new bait gets found.
+    if (response.status === 404) labrynthMiss(request, env);
+    return response;
+  },
 
-    return env.ASSETS.fetch(request);
+  // Labrynth's daily learning job, a step at a time (see wrangler.toml).
+  async scheduled(controller, env, ctx) {
+    await labrynthScheduled(controller, env, ctx);
   },
 };
