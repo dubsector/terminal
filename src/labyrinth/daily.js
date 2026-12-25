@@ -150,7 +150,7 @@ const steps = {
       arms = arms.map((r) => ({ type: r.type, tag: r.tag, bots: Number(r.bots), sum: Number(r.total), sq: Number(r.sq) }));
     } catch (err) {
       // The simpler form of the same question, without the spread between bots.
-      console.log("labrynth", "pacing fell back to the simpler query:", String(err && err.message));
+      console.log("labyrinth", "pacing fell back to the simpler query:", String(err && err.message));
       arms = await sql(
         env,
         `SELECT blob10 AS type, blob11 AS tag, count(DISTINCT index1) AS bots, sum(double2 * _sample_interval) AS total ${paced} GROUP BY type, tag ORDER BY bots DESC LIMIT 2000`
@@ -169,7 +169,7 @@ const steps = {
   },
 
   async research(env, work, now) {
-    if (!env.LABRYNTH_CLAUDE_KEY) return "no Claude key set, skipped";
+    if (!env.LABYRINTH_CLAUDE_KEY) return "no Claude key set, skipped";
     const rules = normalizeRules(await work.get(KEYS.rules));
     const { labels, inbox } = waiting(await work.get(KEYS.inbox), rules);
     const state = inbox.research;
@@ -181,14 +181,14 @@ const steps = {
     const fresh = labels.filter((s) => !seen.has(s.id));
     if (!fresh.length) return "nothing new to look up";
     const { research, DEFAULT_MODEL, DEFAULT_BUDGET_USD, MAX_GROUPS, RUN_RESERVE_USD } = await import("./research.js");
-    const budget = Number(env.LABRYNTH_CLAUDE_BUDGET_USD) > 0 ? Number(env.LABRYNTH_CLAUDE_BUDGET_USD) : DEFAULT_BUDGET_USD;
+    const budget = Number(env.LABYRINTH_CLAUDE_BUDGET_USD) > 0 ? Number(env.LABYRINTH_CLAUDE_BUDGET_USD) : DEFAULT_BUDGET_USD;
     if (state.spentUsd + RUN_RESERVE_USD > budget) {
       state.last = { at: now, status: "blocked", note: `This month's budget of $${budget} is used up.` };
       work.set(KEYS.inbox, inbox);
       return "monthly budget reached, skipped";
     }
     const asked = fresh.slice(0, MAX_GROUPS);
-    const model = String(env.LABRYNTH_CLAUDE_MODEL || DEFAULT_MODEL);
+    const model = String(env.LABYRINTH_CLAUDE_MODEL || DEFAULT_MODEL);
     // The day is marked before the call, so that whatever happens next there is
     // no second paid request today.
     state.day = today;
@@ -197,7 +197,7 @@ const steps = {
     await work.save();
     let result;
     try {
-      result = await research(env.LABRYNTH_CLAUDE_KEY, model, asked);
+      result = await research(env.LABYRINTH_CLAUDE_KEY, model, asked);
     } catch (err) {
       result = { status: "failed", note: String(err && err.message).slice(0, 200), usd: 0, searches: 0 };
     }
@@ -220,8 +220,8 @@ const steps = {
 // that does not cost money, for the "check now" button. Returns what happened.
 export async function tick(env, options = {}) {
   const now = Number(options.now) || Date.now();
-  if (!env.LABRYNTH_KV) return { ok: false, note: "No LABRYNTH_KV namespace is bound, so there is nowhere to keep what is learned." };
-  if (!canQuery(env)) return { ok: false, note: "CF_ACCOUNT_ID and LABRYNTH_AE_TOKEN are needed to read the recorded probes." };
+  if (!env.LABYRINTH_KV) return { ok: false, note: "No LABYRINTH_KV namespace is bound, so there is nowhere to keep what is learned." };
+  if (!canQuery(env)) return { ok: false, note: "CF_ACCOUNT_ID and LABYRINTH_AE_TOKEN are needed to read the recorded probes." };
   const work = workspace(env);
   const rules = normalizeRules(await work.get(KEYS.rules));
   const job = normalizeJob(await work.get(KEYS.job));
@@ -283,7 +283,7 @@ export async function tick(env, options = {}) {
 // hourly run looks a few of those addresses up at RIPEstat, the public
 // registry service of the European internet registry, and remembers who runs
 // their network, so the dashboard can show a provider for them. This is the
-// one place Labrynth sends anything to an outside service besides the optional
+// one place Labyrinth sends anything to an outside service besides the optional
 // research: the bare address of a scanner, nothing else. Twenty an hour keeps
 // well inside the free plan's limit on outgoing requests.
 const LOOKUPS_PER_RUN = 20;
@@ -301,7 +301,7 @@ export function normalizeNetworks(doc) {
 }
 
 export async function fillNetworks(env, options = {}) {
-  if (!env.LABRYNTH_KV || !canQuery(env) || env.LABRYNTH_LOOKUP_OFF) return "skipped";
+  if (!env.LABYRINTH_KV || !canQuery(env) || env.LABYRINTH_LOOKUP_OFF) return "skipped";
   const send = options.fetch || fetch;
   const now = Math.floor((Number(options.now) || Date.now()) / 1000);
   const rows = await sql(env, `SELECT index1 AS ip, sum(_sample_interval) AS n FROM ${DATASET} WHERE ${since(env, 90)} AND blob5 = '' GROUP BY ip ORDER BY n DESC LIMIT 400`);
@@ -312,7 +312,7 @@ export async function fillNetworks(env, options = {}) {
   await Promise.all(
     todo.map(async (ip) => {
       try {
-        const res = await send(`https://stat.ripe.net/data/prefix-overview/data.json?resource=${encodeURIComponent(ip)}&sourceapp=labrynth`, { signal: AbortSignal.timeout(10000) });
+        const res = await send(`https://stat.ripe.net/data/prefix-overview/data.json?resource=${encodeURIComponent(ip)}&sourceapp=labyrinth`, { signal: AbortSignal.timeout(10000) });
         if (!res.ok) return; // Try this one again on a later run.
         const body = await res.json();
         const first = body && body.data && Array.isArray(body.data.asns) ? body.data.asns[0] : null;

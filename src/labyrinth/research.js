@@ -1,13 +1,13 @@
 // Optional: ask Claude, at most once a day, which public tool an unnamed
-// scanner looks like. It gets a short summary of the clients Labrynth could not
+// scanner looks like. It gets a short summary of the clients Labyrinth could not
 // name, searches the web, and answers with the tool, its repository and the
 // evidence. Nothing it says is applied: each answer is a note on a suggestion
 // that the owner still approves, renames or dismisses.
 //
 // What keeps this safe and cheap:
-//   - It runs only when LABRYNTH_CLAUDE_KEY is set, only when there is a client
+//   - It runs only when LABYRINTH_CLAUDE_KEY is set, only when there is a client
 //     it has not looked at before, and only while the month's estimated spend
-//     is under LABRYNTH_CLAUDE_BUDGET_USD.
+//     is under LABYRINTH_CLAUDE_BUDGET_USD.
 //   - The summary is made of text scanners sent. It goes in as quoted data
 //     with the angle brackets escaped, and the model is told it is data. No IP
 //     addresses are sent.

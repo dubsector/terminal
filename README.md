@@ -72,8 +72,8 @@ most apps show its first frame), with a sharper still for X (`twitter:image`).
 | `src/shell.js`, `src/shell/` | The shell (just-bash), the machine's disk and its commands. Its own script, loaded alongside the page. |
 | `src/scene.js`, `src/gl/` | The WebGL scene: tube, model loading, keys, legends, camera, desk props. |
 | `src/linux.js` | The v86 machine behind `reboot`, loaded only when it is needed. |
-| `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, the Labrynth, then the static assets. |
-| `src/labrynth/` | Labrynth: the trap for scanners that probe for files (`/.env`, `/.git/config`, …) that were never here, its private dashboard, and the daily job that learns from what it catches. |
+| `src/worker.js` | Cloudflare Worker: `/api/whoami`, the Matomo proxy, the Labyrinth, then the static assets. |
+| `src/labyrinth/` | Labyrinth: the trap for scanners that probe for files (`/.env`, `/.git/config`, …) that were never here, its private dashboard, and the daily job that learns from what it catches. |
 | `src/analytics.js` | Matomo tracking. |
 | `src/assets/` | The baked model and light maps (written by `tools/blender/build_scene.py`). |
 | `src/share/` | Link-preview images (written by `tools/share/make.mjs`). |
@@ -146,14 +146,14 @@ Deploys to Cloudflare Workers (static assets plus `src/worker.js`) through Cloud
 integration, watching `main`. Build command: `npm run build`. Deploy command:
 `npx wrangler deploy`. Other branches get preview versions.
 
-## Labrynth
+## Labyrinth
 
 Scanners spend all day asking every site for files that only exist on a
 misconfigured one: `/.env`, `/.git/config`, `/wp-login.php`, dropped `.sql`
 dumps and `backup.zip`. On this site none of those exist, so the request
 misses every real asset and falls through to the Worker. Rather than return a
 clean 404 (which just tells the scanner to move on to the next host),
-[`src/labrynth/trap.js`](src/labrynth/trap.js) answers slowly and with decoys:
+[`src/labyrinth/trap.js`](src/labyrinth/trap.js) answers slowly and with decoys:
 
 - A file probe gets an inert `.env` (or a git config, or a JSON blob) full of
   example values — Amazon's own documented `AKIA…EXAMPLE` key, all-zero
@@ -168,8 +168,8 @@ requests — everything they load is a real asset, served before the Worker even
 runs. It costs us almost nothing: the slow trickle is wall-clock time, not CPU
 time, the fake tree is linear (not branching) and dead-ends after a dozen
 levels, so one scanner walking the whole thing is a few dozen requests against
-the free plan's 100,000/day. `LABRYNTH_DELAY_MS` sets the steady trickle length
-(default 7000); setting `LABRYNTH_OFF` turns it off and restores plain 404s.
+the free plan's 100,000/day. `LABYRINTH_DELAY_MS` sets the steady trickle length
+(default 7000); setting `LABYRINTH_OFF` turns it off and restores plain 404s.
 
 Known scanners are fingerprinted so each hit can be labelled by tool. The
 [Artex](https://www.vulncheck.com/blog/hunting-for-artex) AI pentest framework
@@ -185,9 +185,9 @@ stayed); it is the hook the metrics dashboard hangs off.
 web APIs, so it can be lifted out and bolted onto another site in one line:
 
 ```js
-import { labrynth } from "./labrynth/trap.js";
+import { labyrinth } from "./labyrinth/trap.js";
 // after your real routes, before your own 404:
-const trap = labrynth(request, { onHit });
+const trap = labyrinth(request, { onHit });
 if (trap) return trap;       // a scanner — hand it a decoy
 return env.ASSETS.fetch(request);   // everyone else, untouched
 ```
@@ -217,7 +217,7 @@ is all HTML-escaped, and a Content-Security-Policy backs that up.
 
 ### Learning
 
-Labrynth changes with what it catches. A second page, **`/lab/learn`**, shows
+Labyrinth changes with what it catches. A second page, **`/lab/learn`**, shows
 what it has worked out and what it would like you to decide.
 
 - **Pacing adjusts by itself.** Each bot (IP) is given one way of pacing doors
@@ -226,10 +226,10 @@ what it has worked out and what it would like you to decide.
   as long as allowed. The time each bot stays is measured, and once a day the
   share of bots each way gets moves toward whatever wasted the most bot time
   for that kind of bot. The kind of bot is read from its first request, so
-  pacing starts at once. Every delay stays between `LABRYNTH_MIN_DELAY_MS`
-  (default 1000) and `LABRYNTH_MAX_DELAY_MS` (default 60000), every way keeps
+  pacing starts at once. Every delay stays between `LABYRINTH_MIN_DELAY_MS`
+  (default 1000) and `LABYRINTH_MAX_DELAY_MS` (default 60000), every way keeps
   a small share so the mix can change its mind, and a switch on the page turns
-  it off. `npm run check:labrynth` runs it against simulated bots: on a usual
+  it off. `npm run check:labyrinth` runs it against simulated bots: on a usual
   mix it wastes about 1.7 times the bot time of a fixed delay.
 - **Names are suggested, you approve.** Clients that no fingerprint names are
   grouped by a signature of how they present themselves (user agent, the
@@ -242,15 +242,15 @@ what it has worked out and what it would like you to decide.
   on their own (`/favicon.ico`, `/robots.txt`, `/.well-known/…`) can never
   become bait.
 - **Optional research by Claude.** With an Anthropic API key in the
-  `LABRYNTH_CLAUDE_KEY` secret, the daily job asks Claude what the unnamed
+  `LABYRINTH_CLAUDE_KEY` secret, the daily job asks Claude what the unnamed
   clients look like: at most one run a day, none when nothing is new, and none
-  once the month's estimated spend reaches `LABRYNTH_CLAUDE_BUDGET_USD`
+  once the month's estimated spend reaches `LABYRINTH_CLAUDE_BUDGET_USD`
   (default 20). It can search the web and nothing else. Its answer (a tool, a
   repository, the evidence) is a note on the suggestion, never applied by
   itself, and a repository link is shown only if it is on a known code host
   and one of the searches really returned it. No IP addresses are sent. Use a
   key from a workspace of its own with a spend limit set in the Anthropic
-  Console. `LABRYNTH_CLAUDE_MODEL` picks the model (default
+  Console. `LABYRINTH_CLAUDE_MODEL` picks the model (default
   `claude-opus-5-6`).
 
 Nothing a scanner sends can teach it anything directly: names and bait wait for
@@ -258,15 +258,15 @@ your approval, and pacing only moves inside its fixed limits.
 
 The daily job is cut into four small steps and an hourly trigger runs one at a
 time, because the free plan allows 10 ms of CPU a run. What is learned lives in
-a KV namespace (`LABRYNTH_KV`) as four small documents. Without it the trap
+a KV namespace (`LABYRINTH_KV`) as four small documents. Without it the trap
 behaves as it always did, with the steady delay.
 
 ### More than one site
 
 Every probe is tagged with the site it hit. To add a site, give its Worker the
-same three bindings (`LABRYNTH_AE`, `LABRYNTH_MISS_AE`, `LABRYNTH_KV`), wire in
-`src/labrynth/index.js` the way `src/worker.js` does, and set
-`LABRYNTH_ROLE = "trap"` there so that only one site serves the dashboard and
+same three bindings (`LABYRINTH_AE`, `LABYRINTH_MISS_AE`, `LABYRINTH_KV`), wire in
+`src/labyrinth/index.js` the way `src/worker.js` does, and set
+`LABYRINTH_ROLE = "trap"` there so that only one site serves the dashboard and
 runs the daily job. The sites then share one dashboard, with a site filter,
 and learn together.
 
@@ -275,18 +275,18 @@ and learn together.
 1. The Analytics Engine binding is already in `wrangler.toml`; the dataset is
    created on first write, so a normal deploy starts collecting straight away.
 2. Create an API token with **Account › Account Analytics › Read**, then
-   `npx wrangler secret put LABRYNTH_AE_TOKEN`. Add `CF_ACCOUNT_ID` as a var.
+   `npx wrangler secret put LABYRINTH_AE_TOKEN`. Add `CF_ACCOUNT_ID` as a var.
 3. In Pocket ID, register an OIDC client with the callback URL
    `https://dubsector.dev/lab/callback` and PKCE enabled. Set `OIDC_ISSUER`
    (e.g. `https://auth.dubsector.dev`) and `OIDC_CLIENT_ID` as vars, and
    `npx wrangler secret put OIDC_CLIENT_SECRET`.
-4. `npx wrangler secret put LABRYNTH_COOKIE_SECRET` (any long random string).
-   Optionally set `LABRYNTH_ALLOWED_EMAILS` (comma-separated) to limit who may
+4. `npx wrangler secret put LABYRINTH_COOKIE_SECRET` (any long random string).
+   Optionally set `LABYRINTH_ALLOWED_EMAILS` (comma-separated) to limit who may
    sign in; leave it unset to allow any Pocket ID account.
 
 To keep your own tests out of the numbers, list your addresses (separated by
-commas) in the `LABRYNTH_IGNORE_IPS` secret: `npx wrangler secret put
-LABRYNTH_IGNORE_IPS`. Probes from them are still trapped but not recorded, and
+commas) in the `LABYRINTH_IGNORE_IPS` secret: `npx wrangler secret put
+LABYRINTH_IGNORE_IPS`. Probes from them are still trapped but not recorded, and
 what was already recorded from them is left out of the dashboard and the
 learning. A secret keeps the addresses out of the code and the configuration.
 
@@ -294,9 +294,14 @@ Probes stored before the network was recorded kept only their address. The
 hourly run looks a few of those addresses up at [RIPEstat](https://stat.ripe.net),
 a public registry service, and remembers who runs their network so the
 dashboard can name a provider for them. Only the bare address of a scanner is
-sent. Set `LABRYNTH_LOOKUP_OFF` to stop it.
+sent. Set `LABYRINTH_LOOKUP_OFF` to stop it.
 
-`LABRYNTH_OFF` still disables the trap; the dashboard route stays up (locked)
+The project was first spelled "Labrynth". Settings saved as `LABRYNTH_…` are
+still read, so nothing has to be set again, and the two datasets and the
+stored documents keep that spelling because renaming them would lose what was
+recorded.
+
+`LABYRINTH_OFF` still disables the trap; the dashboard route stays up (locked)
 regardless.
 
 ## Analytics

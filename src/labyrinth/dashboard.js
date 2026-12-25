@@ -1,4 +1,4 @@
-// The private Labrynth dashboard: the login, and the routes behind it.
+// The private Labyrinth dashboard: the login, and the routes behind it.
 //
 // dashboard(request, env) answers the /lab pages and returns null for any
 // other path so the caller can carry on.
@@ -11,7 +11,7 @@
 //   GET  /lab/callback   exchange the code, verify the id_token, set a signed
 //                        session cookie, bounce back to /lab
 //   GET  /lab/logout     clear the session cookie
-//   GET  /lab/learn      what Labrynth has learned and what it suggests (learn.js)
+//   GET  /lab/learn      what Labyrinth has learned and what it suggests (learn.js)
 //   POST /lab/learn      the owner approves, renames, dismisses or switches
 // The session is a short HMAC-signed cookie; nothing is stored server-side.
 //
@@ -20,7 +20,7 @@
 //     the data, so it cannot be left accidentally public.
 //   - The id_token's signature (against Pocket ID's JWKS), issuer, audience,
 //     expiry and nonce are all checked before a session is issued.
-//   - LABRYNTH_ALLOWED_EMAILS, if set, restricts who may sign in.
+//   - LABYRINTH_ALLOWED_EMAILS, if set, restricts who may sign in.
 //   - A POST needs the session cookie (SameSite=Lax, so another site cannot
 //     send it), a token tied to that session, and an Origin that is this site.
 //   - Everything shown comes from scanners (probed paths, user agents); all of
@@ -30,10 +30,10 @@
 //   OIDC_ISSUER             e.g. https://auth.example.com
 //   OIDC_CLIENT_ID          the client registered in Pocket ID
 //   OIDC_CLIENT_SECRET      that client's secret             (Worker secret)
-//   LABRYNTH_COOKIE_SECRET  random string, signs the session cookie (secret)
-//   LABRYNTH_ALLOWED_EMAILS optional comma-separated allow-list
+//   LABYRINTH_COOKIE_SECRET  random string, signs the session cookie (secret)
+//   LABYRINTH_ALLOWED_EMAILS optional comma-separated allow-list
 //   CF_ACCOUNT_ID           account id, for the SQL API
-//   LABRYNTH_AE_TOKEN       API token (Account Analytics: Read)  (Worker secret)
+//   LABYRINTH_AE_TOKEN       API token (Account Analytics: Read)  (Worker secret)
 
 import { page, plain, htmlResponse, secure, heading } from "./shell.js";
 import { sql, canQuery, readDoc, withoutIgnored, DATASET, KEYS } from "./store.js";
@@ -169,7 +169,7 @@ export async function dashboard(request, env) {
     issuer: env.OIDC_ISSUER,
     clientId: env.OIDC_CLIENT_ID,
     clientSecret: env.OIDC_CLIENT_SECRET,
-    cookieSecret: env.LABRYNTH_COOKIE_SECRET,
+    cookieSecret: env.LABYRINTH_COOKIE_SECRET,
   };
   // Fail closed: no login configured, no data served.
   if (!cfg.issuer || !cfg.clientId || !cfg.clientSecret || !cfg.cookieSecret) {
@@ -179,12 +179,12 @@ export async function dashboard(request, env) {
 
   if (path === `${BASE}/logout`) {
     return htmlResponse(plain("Signed out. ", `<a href="${BASE}">Sign in again</a>.`), 200, [
-      ["set-cookie", setCookie("labrynth_session", "", 0)],
+      ["set-cookie", setCookie("labyrinth_session", "", 0)],
     ]);
   }
 
   if (path === `${BASE}/callback`) {
-    const stash = await unseal(cfg.cookieSecret, readCookie(request, "labrynth_oidc"));
+    const stash = await unseal(cfg.cookieSecret, readCookie(request, "labyrinth_oidc"));
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
     if (!stash || !code || !state || state !== stash.state) {
@@ -208,7 +208,7 @@ export async function dashboard(request, env) {
       const claims = await verifyIdToken((await tok.json()).id_token, doc, cfg.clientId, stash.nonce);
       if (!claims) throw new Error("id_token did not verify");
       const email = String(claims.email || claims.preferred_username || claims.sub || "").toLowerCase();
-      const allow = (env.LABRYNTH_ALLOWED_EMAILS || "")
+      const allow = (env.LABYRINTH_ALLOWED_EMAILS || "")
         .toLowerCase()
         .split(",")
         .map((s) => s.trim())
@@ -217,7 +217,7 @@ export async function dashboard(request, env) {
         return htmlResponse(
           plain(`Signed in as ${email}, but that account is not allowed here.`),
           403,
-          [["set-cookie", setCookie("labrynth_oidc", "", 0)]]
+          [["set-cookie", setCookie("labyrinth_oidc", "", 0)]]
         );
       }
       const session = await seal(cfg.cookieSecret, { email, exp: Math.floor(Date.now() / 1000) + SESSION_TTL });
@@ -226,8 +226,8 @@ export async function dashboard(request, env) {
         302,
         [
           ["location", stash.next === LEARN ? LEARN : BASE],
-          ["set-cookie", setCookie("labrynth_session", session, SESSION_TTL)],
-          ["set-cookie", setCookie("labrynth_oidc", "", 0)],
+          ["set-cookie", setCookie("labyrinth_session", session, SESSION_TTL)],
+          ["set-cookie", setCookie("labyrinth_oidc", "", 0)],
         ]
       );
     } catch (err) {
@@ -236,7 +236,8 @@ export async function dashboard(request, env) {
   }
 
   // Everything from here on needs a valid session.
-  const session = await unseal(cfg.cookieSecret, readCookie(request, "labrynth_session"));
+  // A session started before the name was corrected is still good.
+  const session = await unseal(cfg.cookieSecret, readCookie(request, "labyrinth_session") || readCookie(request, "labrynth_session"));
   if (!session || !session.exp || session.exp * 1000 < Date.now()) {
     // A form sent without a session is refused, not sent off to sign in.
     if (posting) return htmlResponse(plain("Your session has ended. ", `<a href="${LEARN}">Sign in again</a>.`), 403);
@@ -260,7 +261,7 @@ export async function dashboard(request, env) {
         status: 302,
         headers: new Headers([
           ["location", auth.toString()],
-          ["set-cookie", setCookie("labrynth_oidc", await seal(cfg.cookieSecret, { state, nonce, verifier, next: path === LEARN ? LEARN : BASE }), LOGIN_TTL)],
+          ["set-cookie", setCookie("labyrinth_oidc", await seal(cfg.cookieSecret, { state, nonce, verifier, next: path === LEARN ? LEARN : BASE }), LOGIN_TTL)],
           ["cache-control", "no-store"],
         ]),
       });
@@ -306,10 +307,10 @@ export async function dashboard(request, env) {
   ];
   const head = heading(session, BASE, tabs, BASE);
   if (!canQuery(env)) {
-    return htmlResponse(page("Labrynth", head + `<p class="sub">Analytics is not configured: set CF_ACCOUNT_ID and the LABRYNTH_AE_TOKEN secret.</p>`), 200, [secure()]);
+    return htmlResponse(page("Labyrinth", head + `<p class="sub">Analytics is not configured: set CF_ACCOUNT_ID and the LABYRINTH_AE_TOKEN secret.</p>`), 200, [secure()]);
   }
 
   const body = head + (await report((text) => sql(env, text), { dataset: DATASET, base: BASE, range: url.searchParams.get("range"), site: url.searchParams.get("site"), rules, except: withoutIgnored(env), networks }));
   const nonce = randB64url(16);
-  return htmlResponse(page("Labrynth", body, { css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
+  return htmlResponse(page("Labyrinth", body, { css: REPORT_CSS, script: REPORT_JS, nonce }), 200, [secure(nonce)]);
 }

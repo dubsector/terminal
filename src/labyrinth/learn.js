@@ -1,4 +1,4 @@
-// The Learning page of the dashboard: what Labrynth suggests, what the owner
+// The Learning page of the dashboard: what Labyrinth suggests, what the owner
 // has taught it, how it is pacing each kind of bot, and how the daily job is
 // doing. Every change is a plain form posted back to this page; dashboard.js
 // has already checked the session, the origin and the form's token by the time
@@ -152,8 +152,8 @@ function taughtSection(ctx, rules) {
 function jobSection(ctx, env, job, inbox, rules) {
   const r = inbox.research;
   const lines = job.log.slice(0, 6).map((e) => `<li>${esc(date(e.at))}: ${esc(e.step)} ${e.ok ? "" : "failed: "}${esc(e.note)}</li>`).join("");
-  const research = !env.LABRYNTH_CLAUDE_KEY
-    ? `<p>Claude research is off. To turn it on, set the <code>LABRYNTH_CLAUDE_KEY</code> secret to an Anthropic API key.</p>`
+  const research = !env.LABYRINTH_CLAUDE_KEY
+    ? `<p>Claude research is off. To turn it on, set the <code>LABYRINTH_CLAUDE_KEY</code> secret to an Anthropic API key.</p>`
     : `<p>Claude research is on: at most one run a day, and none when nothing is new. This month: ${plural(r.runs, "run")}, about $${Number(r.spentUsd).toFixed(2)}.` +
       (r.last ? ` Last: ${esc(date(r.last.at))}, ${esc(r.last.status)}${r.last.note ? `, ${esc(r.last.note)}` : ""}` : "") +
       `</p>` +
@@ -164,7 +164,7 @@ function jobSection(ctx, env, job, inbox, rules) {
     (rules.paused.learning ? `<p class="warn">Learning is switched off: nothing new is suggested and pacing stays as it is.</p>` : "") +
     (lines ? `<ul>${lines}</ul>` : "") +
     research +
-    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own (the LABRYNTH_IGNORE_IPS secret).` : "To keep your own tests out of the numbers, put your address in the LABRYNTH_IGNORE_IPS secret."}</p>` +
+    `<p class="note">${ignoredIps(env).length ? `Leaving out ${plural(ignoredIps(env).length, "address")} of your own (the LABYRINTH_IGNORE_IPS secret).` : "To keep your own tests out of the numbers, put your address in the LABYRINTH_IGNORE_IPS secret."}</p>` +
     `<div class="actions">` +
     form(ctx, { do: "run" }, button("Check for new patterns now")) +
     form(ctx, { do: "pause", what: "learning", on: rules.paused.learning ? "0" : "1" }, button(rules.paused.learning ? "Switch learning back on" : "Switch learning off", "quiet")) +
@@ -189,7 +189,7 @@ async function act(env, ctx, form) {
     const result = await tick(env, action.do === "run" ? { all: true } : { only: "research" });
     return result.ok ? { done: "ran" } : { error: result.note };
   }
-  if (!env.LABRYNTH_KV) return { error: "There is nowhere to save this: no LABRYNTH_KV namespace is bound." };
+  if (!env.LABYRINTH_KV) return { error: "There is nowhere to save this: no LABYRINTH_KV namespace is bound." };
   const current = await readDoc(env, KEYS.rules);
   const { rules, error } = applyAction(current, action, Date.now());
   if (error) return { error };
@@ -220,7 +220,7 @@ export async function learn(request, env, ctx) {
   const { labels, bait, total, inbox } = waiting(inboxDoc, rules);
   const policy = normalizePolicy(pacingDoc, bounds(env));
   const job = normalizeJob(jobDoc);
-  const bound = Boolean(env.LABRYNTH_KV);
+  const bound = Boolean(env.LABYRINTH_KV);
 
   const done = ctx.url.searchParams.get("done");
   const flash = failure
@@ -229,9 +229,9 @@ export async function learn(request, env, ctx) {
       ? `<p class="flash">${esc(MESSAGES[done])}</p>`
       : "";
   const setup = [
-    bound ? "" : "Bind a KV namespace as <code>LABRYNTH_KV</code> so Labrynth has somewhere to keep what it learns.",
-    canQuery(env) ? "" : "Set <code>CF_ACCOUNT_ID</code> and the <code>LABRYNTH_AE_TOKEN</code> secret so it can read the recorded probes.",
-    env.LABRYNTH_MISS_AE ? "" : "Bind an Analytics Engine dataset as <code>LABRYNTH_MISS_AE</code> so it can spot new bait.",
+    bound ? "" : "Bind a KV namespace as <code>LABYRINTH_KV</code> so Labyrinth has somewhere to keep what it learns.",
+    canQuery(env) ? "" : "Set <code>CF_ACCOUNT_ID</code> and the <code>LABYRINTH_AE_TOKEN</code> secret so it can read the recorded probes.",
+    env.LABYRINTH_MISS_AE ? "" : "Bind an Analytics Engine dataset as <code>LABYRINTH_MISS_AE</code> so it can spot new bait.",
   ].filter(Boolean);
 
   const tabs = [
@@ -248,5 +248,5 @@ export async function learn(request, env, ctx) {
     taughtSection(ctx, rules) +
     jobSection(ctx, env, job, inbox, rules) +
     `</div>`;
-  return htmlResponse(page("Labrynth: learning", body, { css: CSS }), failure ? 400 : 200, [secure()]);
+  return htmlResponse(page("Labyrinth: learning", body, { css: CSS }), failure ? 400 : 200, [secure()]);
 }

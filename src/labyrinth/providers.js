@@ -1,6 +1,6 @@
 // Who runs the network a request came from. Turns an AS number and its
 // registered organization name into a provider people recognise (AWS, Google
-// Cloud, Hetzner, ...). Part of the Labrynth dashboard; dependency-free.
+// Cloud, Hetzner, ...). Part of the Labyrinth dashboard; dependency-free.
 //
 // The AS number says who announces the address, not who is using it: a hit from
 // AWS is someone's rented server, not Amazon itself. Two entries are broader
